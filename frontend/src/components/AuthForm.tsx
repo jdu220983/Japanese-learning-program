@@ -29,6 +29,19 @@ type AuthFormProps = {
   };
 };
 
+function VisibilityIcon({ hidden }: { hidden: boolean }) {
+  return hidden ? (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="visibility-icon">
+      <path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.8 10.8 0 0 1 12 5c5.2 0 8.7 4.2 9.8 7a12.8 12.8 0 0 1-3.2 4.5M6.2 6.2C3.8 7.8 2.5 10.2 2.2 12c.7 1.8 2.2 4.2 5 5.9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="visibility-icon">
+      <path d="M2.2 12C3.3 8.8 6.8 5 12 5s8.7 3.8 9.8 7c-1.1 3.2-4.6 7-9.8 7s-8.7-3.8-9.8-7Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
 export function AuthForm({
   language,
   form,
@@ -61,6 +74,7 @@ export function AuthForm({
               type="text"
               name="fullName"
               placeholder="John Smith"
+              autoComplete="name"
               value={form.fullName}
               onChange={onChange}
               className={errors.fullName ? 'input-error' : ''}
@@ -75,6 +89,7 @@ export function AuthForm({
             type="email"
             name="email"
             placeholder="you@example.com"
+            autoComplete={isLogin ? 'username' : 'email'}
             value={form.email}
             onChange={onChange}
             className={errors.email ? 'input-error' : ''}
@@ -91,6 +106,7 @@ export function AuthForm({
                   type={showPassword ? 'text' : 'password'}
                   name="password"
                   placeholder="Enter password"
+                  autoComplete="new-password"
                   value={form.password}
                   onChange={onChange}
                   className={errors.password ? 'input-error' : ''}
@@ -102,7 +118,7 @@ export function AuthForm({
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   onClick={() => setShowPassword((current) => !current)}
                 >
-                  {showPassword ? '🙈' : '👁️'}
+                  <VisibilityIcon hidden={showPassword} />
                 </button>
               </div>
               {errors.password && <small className="error-message">{errors.password}</small>}
@@ -115,6 +131,7 @@ export function AuthForm({
                   type={showConfirmPassword ? 'text' : 'password'}
                   name="confirmPassword"
                   placeholder="Repeat password"
+                  autoComplete="new-password"
                   value={form.confirmPassword}
                   onChange={onChange}
                   className={errors.confirmPassword ? 'input-error' : ''}
@@ -126,7 +143,7 @@ export function AuthForm({
                   aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
                   onClick={() => setShowConfirmPassword((current) => !current)}
                 >
-                  {showConfirmPassword ? '🙈' : '👁️'}
+                  <VisibilityIcon hidden={showConfirmPassword} />
                 </button>
               </div>
               {errors.confirmPassword && (
@@ -144,6 +161,7 @@ export function AuthForm({
                 type={showPassword ? 'text' : 'password'}
                 name="password"
                 placeholder="••••••••"
+                autoComplete="current-password"
                 value={form.password}
                 onChange={onChange}
                 className={errors.password ? 'input-error' : ''}
@@ -155,7 +173,7 @@ export function AuthForm({
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword((current) => !current)}
               >
-                {showPassword ? '🙈' : '👁️'}
+                <VisibilityIcon hidden={showPassword} />
               </button>
             </div>
             {errors.password && <small className="error-message">{errors.password}</small>}

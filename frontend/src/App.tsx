@@ -3,6 +3,7 @@ import { AuthForm } from './components/AuthForm';
 import { Dashboard } from './components/Dashboard';
 import { LanguageSelector } from './components/LanguageSelector';
 import { ThemeSwitcher } from './components/ThemeSwitcher';
+import { AdminPage } from './components/AdminPage';
 import { textByLanguage } from './data/translations';
 import { AuthFormState, AuthMode, Language, ThemeMode } from './types/auth';
 
@@ -192,6 +193,17 @@ function App() {
   };
 
   const currentLabels = textByLanguage[language];
+
+  if (window.location.pathname === '/admin') {
+    return (
+      <AdminPage
+        language={language}
+        theme={theme}
+        onLanguageChange={setLanguage}
+        onThemeChange={setTheme}
+      />
+    );
+  }
 
   if (isAuthenticated) {
     return (

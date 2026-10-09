@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.learning import router as learning_router
+from app.api.routes.admin import router as admin_router
 
 app = FastAPI(
     title="Japanese Language Learning API",
@@ -18,6 +19,7 @@ app.add_middleware(
 )
 
 app.include_router(learning_router)
+app.include_router(admin_router)
 
 
 @app.get("/health")
