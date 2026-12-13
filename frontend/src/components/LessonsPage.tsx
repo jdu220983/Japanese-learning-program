@@ -87,8 +87,13 @@ export function LessonsPage({ language }: LessonsPageProps) {
   const goBack = () => setView((current) => current.lessonId ? { ...current, lessonId: null } : current.level ? { ...current, level: null } : { category: null, level: null, lessonId: null });
 
   const updateStatus = async (lesson: Lesson, status: Lesson['status']) => {
-    const response = await fetch(`${apiUrl}/${lesson.id}/progress`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status, last_position: lesson.last_position }) });
-    if (!response.ok) return;
+    try {
+      const response = await fetch(`${apiUrl}/${lesson.id}/progress`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ status, last_position: lesson.last_position }) });
+      if (!response.ok) throw new Error(labels.error);
+    } catch {
+      setError(labels.error);
+      return;
+    }
     setLessons((current) => current.map((item) => item.id === lesson.id ? { ...item, status } : item));
   };
 

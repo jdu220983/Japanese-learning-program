@@ -1,36 +1,138 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { apiFetch } from '../api';
 import { Language } from '../types/auth';
 
 type TestsPageProps = { language: Language };
 
-type TestContent = {
-  id: string;
-  question: string;
-  options: string[];
-  correctOptionId: number;
-};
-
-const testContent: TestContent = {
-  id: 'n5-reading-1',
-  question: '「学生」の読み方は何ですか。',
-  options: ['がくせい', 'せんせい', 'がっこう', 'せいと'],
-  correctOptionId: 0,
-};
+type TestSummary = { id: string; jlpt_level: string; title: string; question_count: number; best_percentage: number | null; attempts: number };
+type TestDetail = TestSummary & { questions: { question: string; options: string[] }[] };
+type AttemptResult = { correct: number; total: number; percentage: number; results: { selected: number | null; answer: number; correct: boolean }[] };
 
 const copy: Record<Language, Record<string, string>> = {
-  uz: { title: 'Testlar', subtitle: 'Bilimingizni tekshiring', catalogTitle: 'JLPT N5 o‘qish testi', catalogDescription: '「学生」 so‘zining o‘qilishini tekshiring.', start: 'Testni boshlash', previous: 'Oldingi savol', next: 'Keyingi savol', submit: 'Testni yakunlash', results: 'Natijalarni ko‘rish', correct: 'To‘g‘ri', incorrect: 'Noto‘g‘ri', answer: 'Javobni tanlang', back: 'Testlarga qaytish' },
-  ru: { title: 'Тесты', subtitle: 'Проверьте свои знания', catalogTitle: 'Тест чтения JLPT N5', catalogDescription: 'Проверьте чтение слова «学生».', start: 'Начать тест', previous: 'Предыдущий вопрос', next: 'Следующий вопрос', submit: 'Завершить тест', results: 'Посмотреть результаты', correct: 'Верно', incorrect: 'Неверно', answer: 'Выберите ответ', back: 'К тестам' },
-  en: { title: 'Tests', subtitle: 'Check your knowledge', catalogTitle: 'JLPT N5 reading test', catalogDescription: 'Check the reading of 学生.', start: 'Start test', previous: 'Previous question', next: 'Next question', submit: 'Submit test', results: 'View results', correct: 'Correct', incorrect: 'Incorrect', answer: 'Choose an answer', back: 'Back to tests' },
-  ja: { title: 'テスト', subtitle: '学習内容を確認しましょう', catalogTitle: 'JLPT N5 読み方テスト', catalogDescription: '「学生」の読み方を確認します。', start: 'テストを開始', previous: '前の問題', next: '次の問題', submit: 'テストを終了', results: '結果を見る', correct: '正解', incorrect: '不正解', answer: '答えを選択', back: 'テスト一覧へ' },
+  uz: { title: 'Testlar', subtitle: 'Bilimingizni tekshiring', start: 'Testni boshlash', retry: 'Qayta topshirish', previous: 'Oldingi savol', next: 'Keyingi savol', submit: 'Testni yakunlash', correct: 'To‘g‘ri', incorrect: 'Noto‘g‘ri', answer: 'Javobni tanlang', back: 'Testlarga qaytish', questions: 'savol', best: 'Eng yaxshi natija', attempts: 'urinish', score: 'Natija', empty: 'Hozircha testlar yo‘q.', error: 'Testlarni yuklab bo‘lmadi.', unanswered: 'Javob berilmagan savollar xato hisoblanadi.' },
+  ru: { title: 'Тесты', subtitle: 'Проверьте свои знания', start: 'Начать тест', retry: 'Пройти ещё раз', previous: 'Предыдущий вопрос', next: 'Следующий вопрос', submit: 'Завершить тест', correct: 'Верно', incorrect: 'Неверно', answer: 'Выберите ответ', back: 'К тестам', questions: 'вопр.', best: 'Лучший результат', attempts: 'попыток', score: 'Результат', empty: 'Тестов пока нет.', error: 'Не удалось загрузить тесты.', unanswered: 'Вопросы без ответа засчитываются как неверные.' },
+  en: { title: 'Tests', subtitle: 'Check your knowledge', start: 'Start test', retry: 'Try again', previous: 'Previous question', next: 'Next question', submit: 'Submit test', correct: 'Correct', incorrect: 'Incorrect', answer: 'Choose an answer', back: 'Back to tests', questions: 'questions', best: 'Best score', attempts: 'attempts', score: 'Score', empty: 'No tests yet.', error: 'Could not load tests.', unanswered: 'Unanswered questions count as incorrect.' },
+  ja: { title: 'テスト', subtitle: '学習内容を確認しましょう', start: 'テストを開始', retry: 'もう一度', previous: '前の問題', next: '次の問題', submit: 'テストを終了', correct: '正解', incorrect: '不正解', answer: '答えを選択', back: 'テスト一覧へ', questions: '問', best: 'ベストスコア', attempts: '回', score: '結果', empty: 'テストはまだありません。', error: 'テストを読み込めません。', unanswered: '未回答の問題は不正解になります。' },
 };
 
 export function TestsPage({ language }: TestsPageProps) {
   const labels = copy[language];
-  const [started, setStarted] = useState(false);
-  const [selectedOptionId, setSelectedOptionId] = useState<number | null>(null);
-  const [submitted, setSubmitted] = useState(false);
+  const [tests, setTests] = useState<TestSummary[] | null>(null);
+  const [active, setActive] = useState<TestDetail | null>(null);
+  const [answers, setAnswers] = useState<(number | null)[]>([]);
+  const [index, setIndex] = useState(0);
+  const [result, setResult] = useState<AttemptResult | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const startedAt = useRef(0);
 
-  if (!started) return <section className="tests-page"><div className="lessons-heading"><div><p className="lessons-eyebrow">JLPT TESTS</p><h2>{labels.title}</h2><p>{labels.subtitle}</p></div></div><article className="test-catalog-card"><span className="jlpt-badge">JLPT N5</span><h3>{labels.catalogTitle}</h3><p>{labels.catalogDescription}</p><button type="button" className="primary-button compact" onClick={() => setStarted(true)}>{labels.start}</button></article></section>;
+  const loadTests = () => apiFetch<TestSummary[]>('/api/v1/tests').then(setTests).catch(() => setError(labels.error));
+  useEffect(() => { void loadTests(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <section className="tests-page"><button type="button" className="lessons-back-button" onClick={() => { setStarted(false); setSubmitted(false); setSelectedOptionId(null); }}>← {labels.back}</button><div className="test-detail-card"><p className="lessons-eyebrow">JLPT N5 · 1 / 1</p><h2>{labels.catalogTitle}</h2><p className="test-question">{testContent.question}</p><p className="test-instruction">{labels.answer}</p><div className="test-options">{testContent.options.map((option, index) => <button type="button" key={option} className={selectedOptionId === index ? 'selected' : ''} onClick={() => setSelectedOptionId(index)}>{option}</button>)}</div>{submitted && selectedOptionId !== null && <p className={selectedOptionId === testContent.correctOptionId ? 'test-feedback correct' : 'test-feedback incorrect'}>{selectedOptionId === testContent.correctOptionId ? labels.correct : labels.incorrect}</p>}<button type="button" className="primary-button compact" disabled={selectedOptionId === null} onClick={() => setSubmitted(true)}>{submitted ? labels.results : labels.submit}</button></div></section>;
+  const start = async (testId: string) => {
+    setError('');
+    try {
+      const detail = await apiFetch<TestDetail>(`/api/v1/tests/${encodeURIComponent(testId)}`);
+      setActive(detail);
+      setAnswers(detail.questions.map(() => null));
+      setIndex(0);
+      setResult(null);
+      startedAt.current = Date.now();
+    } catch {
+      setError(labels.error);
+    }
+  };
+
+  const submit = async () => {
+    if (!active) return;
+    setBusy(true);
+    try {
+      const seconds = Math.min(6 * 3600, Math.round((Date.now() - startedAt.current) / 1000));
+      setResult(await apiFetch<AttemptResult>(`/api/v1/tests/${encodeURIComponent(active.id)}/attempts`, { method: 'POST', json: { answers, seconds } }));
+      void loadTests();
+    } catch {
+      setError(labels.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!active) {
+    return (
+      <section className="tests-page">
+        <div className="lessons-heading"><div><p className="lessons-eyebrow">JLPT TESTS</p><h2>{labels.title}</h2><p>{labels.subtitle}</p></div></div>
+        {error && <p className="lessons-state error">{error}</p>}
+        {tests && !tests.length && <p className="lessons-state">{labels.empty}</p>}
+        <div className="test-catalog-grid">
+          {tests?.map((test) => (
+            <article className="test-catalog-card" key={test.id}>
+              <span className="jlpt-badge">JLPT {test.jlpt_level.toUpperCase()}</span>
+              <h3>{test.title}</h3>
+              <p>{test.question_count} {labels.questions}{test.attempts ? ` · ${test.attempts} ${labels.attempts}` : ''}</p>
+              {test.best_percentage !== null && <p className="test-best">{labels.best}: <strong>{test.best_percentage}%</strong></p>}
+              <button type="button" className="primary-button compact" onClick={() => void start(test.id)}>{test.attempts ? labels.retry : labels.start}</button>
+            </article>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  const back = <button type="button" className="lessons-back-button" onClick={() => { setActive(null); setResult(null); }}>← {labels.back}</button>;
+
+  if (result) {
+    return (
+      <section className="tests-page">
+        {back}
+        <div className="test-detail-card">
+          <p className="lessons-eyebrow">JLPT {active.jlpt_level.toUpperCase()} · {labels.score}</p>
+          <h2>{active.title}</h2>
+          <p className="test-score"><strong>{result.percentage}%</strong> · {result.correct}/{result.total}</p>
+          <ol className="test-review">
+            {active.questions.map((question, questionIndex) => {
+              const item = result.results[questionIndex];
+              return (
+                <li key={questionIndex} className={item.correct ? 'correct' : 'incorrect'}>
+                  <p>{question.question}</p>
+                  <span>{item.correct ? `✓ ${labels.correct}` : `✗ ${labels.incorrect}`} — {question.options[item.answer]}</span>
+                </li>
+              );
+            })}
+          </ol>
+          <button type="button" className="primary-button compact" onClick={() => void start(active.id)}>{labels.retry}</button>
+        </div>
+      </section>
+    );
+  }
+
+  const question = active.questions[index];
+  const isLast = index === active.questions.length - 1;
+  return (
+    <section className="tests-page">
+      {back}
+      <div className="test-detail-card">
+        <p className="lessons-eyebrow">JLPT {active.jlpt_level.toUpperCase()} · {index + 1} / {active.questions.length}</p>
+        <div className="progress-track"><span style={{ width: `${((index + 1) / active.questions.length) * 100}%` }} /></div>
+        <h2>{active.title}</h2>
+        <p className="test-question">{question.question}</p>
+        <p className="test-instruction">{labels.answer}</p>
+        <div className="test-options">
+          {question.options.map((option, optionIndex) => (
+            <button type="button" key={option} className={answers[index] === optionIndex ? 'selected' : ''}
+              onClick={() => setAnswers((current) => current.map((value, i) => (i === index ? optionIndex : value)))}>
+              {option}
+            </button>
+          ))}
+        </div>
+        {error && <p className="lessons-state error">{error}</p>}
+        {isLast && answers.includes(null) && <p className="test-instruction">{labels.unanswered}</p>}
+        <div className="lesson-navigation">
+          <button type="button" className="secondary-button" disabled={index === 0} onClick={() => setIndex(index - 1)}>{labels.previous}</button>
+          {isLast
+            ? <button type="button" className="primary-button compact" disabled={busy} onClick={() => void submit()}>{labels.submit}</button>
+            : <button type="button" className="primary-button compact" onClick={() => setIndex(index + 1)}>{labels.next}</button>}
+        </div>
+      </div>
+    </section>
+  );
 }
