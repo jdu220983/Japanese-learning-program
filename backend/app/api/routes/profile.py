@@ -13,8 +13,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.activity import local_day, streak, today
 from app.api.routes.auth import USERNAME_RE, error, normalize_email, public_user, validate_password
-from app.core.security import hash_password
-from app.core.sessions import current_user, issue_session
+from app.core.security import LoginThrottle, hash_password
+from app.core.sessions import current_user, issue_session, revoke_all_sessions
 from app.db import db
 
 router = APIRouter(prefix="/api/v1", tags=["profile"])
@@ -28,9 +28,24 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# 5 wrong "current password" answers per account lock these forms for 15 minutes,
+# so a stolen session cannot be used to guess the real password.
+current_password_guard = LoginThrottle(max_failures=5)
+
+
 def check_password(user: sqlite3.Row, password: str) -> bool:
+    key = f"user:{user['id']}"
+    wait = current_password_guard.retry_after(key)
+    if wait:
+        raise HTTPException(status_code=429, detail={"code": "too_many_attempts", "message": "Too many wrong passwords. Try again later."},
+                            headers={"Retry-After": str(wait)})
     encoded = password.encode()
-    return len(encoded) <= 72 and bcrypt.checkpw(encoded, user["password_hash"].encode())
+    valid = len(encoded) <= 72 and bcrypt.checkpw(encoded, user["password_hash"].encode())
+    if valid:
+        current_password_guard.success(key)
+    else:
+        current_password_guard.failure(key)
+    return valid
 
 
 # ---------- personal information ----------
@@ -129,6 +144,7 @@ def change_password(body: PasswordChange, response: Response, user: sqlite3.Row 
                          (hash_password(body.new_password), now_iso(), user["id"]))
         database.commit()
         fresh = database.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+    revoke_all_sessions(fresh["id"])  # every device, including copies of old cookies
     issue_session(response, fresh["id"], fresh["token_version"])
     return {"ok": True}
 
@@ -269,6 +285,22 @@ def get_avatar(token: str):
     })
 
 
+@router.get("/images/{token}")
+def get_card_image(token: str):
+    """Picture of a word or kanji (uploaded by an administrator)."""
+    if len(token) > 64:
+        raise HTTPException(status_code=404)
+    with db() as database:
+        row = database.execute("SELECT mime, data FROM item_images WHERE token = ?", (token,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    return Response(row["data"], media_type=row["mime"], headers={
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Disposition": "inline",
+    })
+
+
 # ---------- statistics ----------
 
 def metric(completed: int, total: int) -> dict:
@@ -288,11 +320,17 @@ def get_stats(user: sqlite3.Row = Depends(current_user)):
         vocab_lesson_rows = database.execute("""SELECT l.jlpt_level, COUNT(*) AS total,
             SUM(CASE WHEN p.status = 'completed' THEN 1 ELSE 0 END) AS done
             FROM vocabulary_lessons l LEFT JOIN vocabulary_lesson_progress p ON p.lesson_id = l.id AND p.user_id = ?
-            WHERE l.published = 1 GROUP BY l.jlpt_level""", (uid,)).fetchall()
+            WHERE l.published = 1 AND EXISTS (SELECT 1 FROM vocabulary_items wi WHERE wi.lesson_id = l.id AND wi.published = 1)
+            GROUP BY l.jlpt_level""", (uid,)).fetchall()
         word_rows = database.execute("""SELECT l.jlpt_level, COUNT(*) AS total, SUM(COALESCE(p.learned, 0)) AS done
             FROM vocabulary_items i JOIN vocabulary_lessons l ON l.id = i.lesson_id
             LEFT JOIN vocabulary_progress p ON p.vocabulary_item_id = i.id AND p.user_id = ?
             WHERE i.published = 1 AND l.published = 1 GROUP BY l.jlpt_level""", (uid,)).fetchall()
+        kanji_rows = database.execute("""SELECT k.jlpt_level, COUNT(*) AS total, SUM(COALESCE(p.mastered, 0)) AS done
+            FROM kanji k LEFT JOIN card_progress p ON p.card_type = 'kanji' AND p.card_id = k.id AND p.user_id = ?
+            WHERE k.published = 1 GROUP BY k.jlpt_level""", (uid,)).fetchall()
+        cards_reviewed = database.execute("SELECT jlpt_level, COUNT(*) AS n FROM flashcard_reviews WHERE user_id = ? GROUP BY jlpt_level",
+                                          (uid,)).fetchall()
         test_rows = database.execute("""SELECT jlpt_level, test_id, correct, total, seconds FROM test_attempts
             WHERE user_id = ?""", (uid,)).fetchall()
         events = database.execute("""SELECT kind, jlpt_level, category, title, seconds, created_at FROM activity_log
@@ -304,6 +342,8 @@ def get_stats(user: sqlite3.Row = Depends(current_user)):
     for row in vocab_lesson_rows:
         lessons[row["jlpt_level"]]["vocabulary"] = [row["done"] or 0, row["total"]]
     words = {row["jlpt_level"]: [row["done"] or 0, row["total"]] for row in word_rows}
+    kanji_chars = {row["jlpt_level"]: [row["done"] or 0, row["total"]] for row in kanji_rows}
+    reviews_by_level = {row["jlpt_level"]: row["n"] for row in cards_reviewed}
 
     tests = defaultdict(lambda: {"passed": set(), "attempts": 0, "correct": 0, "answered": 0, "seconds": 0})
     for row in test_rows:
@@ -329,18 +369,21 @@ def get_stats(user: sqlite3.Row = Depends(current_user)):
         done_lessons = sum(v[0] for v in lesson.values())
         total_lessons = sum(v[1] for v in lesson.values())
         word_done, word_total = words.get(level, [0, 0])
+        kanji_done, kanji_total = kanji_chars.get(level, [0, 0])
         test = tests[level]
         levels.append({
             "level": level,
             "words": metric(word_done, word_total),
-            "kanji": metric(*lesson["kanji"]),
+            "kanji": metric(*kanji_chars.get(level, [0, 0])),        # individual kanji answered "easy"
+            "kanji_lessons": metric(*lesson["kanji"]),
+            "cards_reviewed": reviews_by_level.get(level, 0),
             "grammar": metric(*lesson["grammar"]),
             "vocabulary_lessons": metric(*lesson["vocabulary"]),
             "lessons": metric(done_lessons, total_lessons),
             "tests": {"passed": len(test["passed"]), "attempts": test["attempts"],
                       "accuracy": round(test["correct"] / test["answered"] * 100) if test["answered"] else None},
             "study_seconds": seconds_by_level[level],
-            "overall": metric(done_lessons + word_done, total_lessons + word_total),
+            "overall": metric(done_lessons + word_done + kanji_done, total_lessons + word_total + kanji_total),
             "streak": streak(days_by_level[level], offset),
         })
 

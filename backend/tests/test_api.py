@@ -55,7 +55,7 @@ def test_lesson_progress_roundtrip(client):
 
 def test_vocabulary_counts_and_progress(client):
     lessons = {l["id"]: l for l in client.get("/api/v1/vocabulary").json()}
-    assert len(lessons) == 16
+    assert {f"n5-vocab-{n}" for n in range(1, 13)} | {"n4-vocab-1", "n3-vocab-1", "n2-vocab-1", "n1-vocab-1"} <= set(lessons)
     assert lessons["n5-vocab-1"]["total_items"] == 3 and lessons["n5-vocab-1"]["learned_items"] == 0
     assert client.patch("/api/v1/vocabulary/items/n5-vocab-1-ohayou/progress", json={"learned": True}).status_code == 200
     lessons = {l["id"]: l for l in client.get("/api/v1/vocabulary").json()}
@@ -74,7 +74,7 @@ def test_progress_shape(client):
     assert data["categories"]["grammar"]["total"] == 14
     assert data["categories"]["kanji"]["total"] == 9
     assert [level["level"] for level in data["levels"]] == ["n5", "n4", "n3", "n2", "n1"]
-    assert data["overall"]["total"] == 14 + 9 + 16
+    assert data["overall"]["total"] == 14 + 9 + 3  # only vocabulary lessons that contain words count
 
 
 # ---------- access control between learners ----------

@@ -9,13 +9,16 @@ import bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
-from app.core.security import LoginThrottle, client_key, hash_password
-from app.core.sessions import clear_session, current_user, issue_session
+from app.core.config import migrate_demo_progress
+from app.core.security import AttemptGuard, LoginThrottle, client_key, hash_password
+from app.core.sessions import clear_cookie, current_user, issue_session, revoke_current_session
 from app.db import db
 
 logger = logging.getLogger("app.auth")
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
-user_login_throttle = LoginThrottle()
+user_login_throttle = AttemptGuard()
+# Every registration attempt counts (not only failures): at most 10 per client per hour.
+registration_limiter = LoginThrottle(max_failures=10, window=3600, lockout=3600)
 
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{3,30}$")
@@ -112,9 +115,12 @@ PROGRESS_TABLES = ("lesson_progress", "vocabulary_progress", "vocabulary_lesson_
 
 @router.post("/register", status_code=201)
 def register(body: RegisterRequest, request: Request, response: Response):
-    key = "register:" + client_key(request)
-    if user_login_throttle.retry_after(key):
-        raise error(429, "too_many_attempts", "Too many attempts. Try again later.")
+    client = client_key(request)
+    wait = registration_limiter.retry_after(client)
+    if wait:
+        raise HTTPException(status_code=429, detail={"code": "too_many_attempts", "message": "Too many attempts. Try again later."},
+                            headers={"Retry-After": str(wait)})
+    registration_limiter.failure(client)
     now = datetime.now(timezone.utc).isoformat()
     password_hash = hash_password(body.password)
     with db() as database:
@@ -128,7 +134,7 @@ def register(body: RegisterRequest, request: Request, response: Response):
                  body.study_level.strip(), now, now))
             user_id = cursor.lastrowid
             database.execute("INSERT INTO user_settings (user_id, updated_at) VALUES (?, ?)", (user_id, now))
-            if is_first_user:
+            if is_first_user and migrate_demo_progress():
                 # Progress recorded before accounts existed belongs to the shared demo
                 # profile; hand it to the first account so nothing is lost.
                 for table in PROGRESS_TABLES:
@@ -136,7 +142,6 @@ def register(body: RegisterRequest, request: Request, response: Response):
             database.commit()
         except sqlite3.IntegrityError as exc:
             database.rollback()
-            user_login_throttle.failure(key)
             raise error(409, "email_taken", "An account with this email already exists") from exc
         user = database.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         result = public_user(user, database)
@@ -146,31 +151,35 @@ def register(body: RegisterRequest, request: Request, response: Response):
 
 @router.post("/login")
 def login(body: LoginRequest, request: Request, response: Response):
-    key = "login:" + client_key(request)
-    wait = user_login_throttle.retry_after(key)
-    if wait:
-        raise HTTPException(status_code=429, detail={"code": "too_many_attempts", "message": "Too many failed attempts. Try again later."},
-                            headers={"Retry-After": str(wait)})
+    client = client_key(request)
     identifier = body.login.strip()
     with db() as database:
         user = database.execute("SELECT * FROM users WHERE email = ? OR username = ?", (identifier.lower(), identifier)).fetchone()
+    # One counter per account, whether the person typed the email or the username.
+    account = f"user:{user['id']}" if user else f"unknown:{identifier.lower()[:254]}"
+    wait = user_login_throttle.retry_after(client, account)
+    if wait:
+        raise HTTPException(status_code=429, detail={"code": "too_many_attempts", "message": "Too many failed attempts. Try again later."},
+                            headers={"Retry-After": str(wait)})
+    with db() as database:
         password = body.password.encode()
         valid = False
         if len(password) <= 72:
             valid = bcrypt.checkpw(password, user["password_hash"].encode() if user else _DUMMY_HASH) and user is not None
         if not valid:
-            user_login_throttle.failure(key)
-            logger.warning("Failed learner login from %s", client_key(request))
+            user_login_throttle.failure(client, account)
+            logger.warning("Failed learner login from %s", client)
             raise error(401, "invalid_credentials", "Wrong email/username or password")
-        user_login_throttle.success(key)
+        user_login_throttle.success(client, account)
         result = public_user(user, database)
     issue_session(response, user["id"], user["token_version"])
     return result
 
 
 @router.post("/logout")
-def logout(response: Response):
-    clear_session(response)
+def logout(request: Request, response: Response):
+    revoke_current_session(request)  # the cookie stops working on the server, not only in this browser
+    clear_cookie(response)
     return {"ok": True}
 
 

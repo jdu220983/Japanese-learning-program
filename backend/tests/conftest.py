@@ -32,7 +32,8 @@ os.environ["ADMIN_PASSWORD_HASH"] = bcrypt.hashpw(ADMIN_PASSWORD.encode(), bcryp
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.api.routes.auth import user_login_throttle  # noqa: E402
+from app.api.routes.auth import registration_limiter, user_login_throttle  # noqa: E402
+from app.api.routes.profile import current_password_guard  # noqa: E402
 from app.core.security import login_throttle  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -80,11 +81,12 @@ def other_user(client):
 
 @pytest.fixture(autouse=True)
 def _reset_throttle():
-    login_throttle.reset()
-    user_login_throttle.reset()
+    guards = (login_throttle, user_login_throttle, registration_limiter, current_password_guard)
+    for guard in guards:
+        guard.reset()
     yield
-    login_throttle.reset()
-    user_login_throttle.reset()
+    for guard in guards:
+        guard.reset()
 
 
 @pytest.fixture()

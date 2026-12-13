@@ -7,10 +7,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.admin import router as admin_router
 from app.api.routes.auth import router as auth_router
+from app.api.routes.catalog import router as catalog_router
+from app.api.routes.flashcards import router as flashcards_router
 from app.api.routes.profile import router as profile_router
 from app.api.routes.tests import router as tests_router
 from app.api.routes.learning import router as learning_router
 from app.core.config import api_docs_enabled, cors_origins
+from app.core.limits import BodySizeLimitMiddleware
 from app.core.sessions import CSRF_HEADER, CSRF_VALUE
 from app.db import init_db
 
@@ -72,11 +75,16 @@ async def security_headers(request: Request, call_next):
     return response
 
 
+# Outermost: oversized bodies are refused before any other code touches them.
+app.add_middleware(BodySizeLimitMiddleware)
+
 app.include_router(learning_router)
 app.include_router(admin_router)
 app.include_router(auth_router)
 app.include_router(profile_router)
 app.include_router(tests_router)
+app.include_router(flashcards_router)
+app.include_router(catalog_router)
 
 
 @app.get("/health")

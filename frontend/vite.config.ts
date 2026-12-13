@@ -11,6 +11,8 @@ export default defineConfig({
       '/api': {
         target: process.env.VITE_PROXY_TARGET ?? 'http://localhost:8000',
         changeOrigin: true,
+        // Adds X-Forwarded-For so the backend can rate-limit by the real client address.
+        xfwd: true,
       },
     },
   },
