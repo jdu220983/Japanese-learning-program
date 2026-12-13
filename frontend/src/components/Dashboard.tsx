@@ -2,17 +2,20 @@ import { LanguageSelector } from './LanguageSelector';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { LessonsPage } from './LessonsPage';
 import { VocabularyPage } from './VocabularyPage';
-import { ProgressPage } from './ProgressPage';
+import { ProfilePage } from './ProfilePage';
 import { TestsPage } from './TestsPage';
-import { Language, ThemeMode } from '../types/auth';
+import { Language, ThemeMode, User, UserSettings } from '../types/auth';
+
+export type Section = 'home' | 'lessons' | 'vocabulary' | 'tests' | 'profile';
 
 type DashboardProps = {
-  name: string;
-  level: string;
+  user: User;
   language: Language;
   theme: ThemeMode;
-  activeSection: 'home' | 'lessons' | 'vocabulary' | 'tests' | 'progress';
-  onSectionChange: (section: 'home' | 'lessons' | 'vocabulary' | 'tests' | 'progress') => void;
+  activeSection: Section;
+  onSectionChange: (section: Section) => void;
+  onUserChange: (user: User) => void;
+  onSettingsChange: (changes: Partial<UserSettings>) => void;
   onLanguageChange: (value: Language) => void;
   onThemeChange: (value: ThemeMode) => void;
   onStartNow: () => void;
@@ -27,7 +30,7 @@ const dashboardText: Record<Language, {
     lessons: string;
     vocabulary: string;
     tests: string;
-    progress: string;
+    profile: string;
   };
   title: string;
   subtitle: string;
@@ -43,7 +46,7 @@ const dashboardText: Record<Language, {
       lessons: 'Уроки',
       vocabulary: 'Словарь',
       tests: 'Тесты',
-      progress: 'Прогресс',
+      profile: 'Профиль',
     },
     title: 'Ежедневно развивайте японский язык.',
     subtitle: 'Присоединяйтесь к вашему пути обучения',
@@ -65,7 +68,7 @@ const dashboardText: Record<Language, {
       lessons: 'Darslar',
       vocabulary: 'So‘zlar',
       tests: 'Testlar',
-      progress: 'Progress',
+      profile: 'Profil',
     },
     title: 'Yapon tilini har kuni rivojlantiring.',
     subtitle: 'O’qingishni yo’lga qo’shiling',
@@ -82,7 +85,7 @@ const dashboardText: Record<Language, {
   en: {
     headerTitle: 'Dashboard',
     welcome: 'Welcome back',
-    nav: { home: 'Home', lessons: 'Lessons', vocabulary: 'Vocabulary', tests: 'Tests', progress: 'Progress' },
+    nav: { home: 'Home', lessons: 'Lessons', vocabulary: 'Vocabulary', tests: 'Tests', profile: 'Profile' },
     title: 'Improve your Japanese every day.',
     subtitle: 'Join your Japanese learning journey',
     bulletTitle: 'Benefits',
@@ -97,7 +100,7 @@ const dashboardText: Record<Language, {
       lessons: 'レッスン',
       vocabulary: '単語',
       tests: 'テスト',
-      progress: '進捗',
+      profile: 'プロフィール',
     },
     title: '毎日日本語力を伸ばしましょう。',
     subtitle: '学習の旅に参加しましょう',
@@ -114,16 +117,19 @@ const dashboardText: Record<Language, {
 };
 
 export function Dashboard({
-  name,
+  user,
   theme,
   activeSection,
   onSectionChange,
   onLanguageChange,
   onThemeChange,
+  onUserChange,
+  onSettingsChange,
   onStartNow,
   onLogout,
   language,
 }: DashboardProps) {
+  const name = user.display_name;
   const labels = dashboardText[language];
 
   const navItems = [
@@ -131,7 +137,7 @@ export function Dashboard({
     { key: 'lessons', label: labels.nav.lessons },
     { key: 'vocabulary', label: labels.nav.vocabulary },
     { key: 'tests', label: labels.nav.tests },
-    { key: 'progress', label: labels.nav.progress },
+    { key: 'profile', label: labels.nav.profile },
   ] as const;
 
   return (
@@ -146,7 +152,10 @@ export function Dashboard({
           <div className="dashboard-header-actions">
             <LanguageSelector value={language} onChange={onLanguageChange} />
             <ThemeSwitcher language={language} theme={theme} onChange={onThemeChange} />
-            <button type="button" className="notification-button" aria-label="Notifications">
+            <button type="button" className="header-avatar" onClick={() => onSectionChange('profile')} aria-label={labels.nav.profile} title={labels.nav.profile}>
+              {user.avatar_url ? <img src={user.avatar_url} alt="" /> : <span>{name.trim().charAt(0).toUpperCase() || '?'}</span>}
+            </button>
+            <button type="button" className="notification-button" aria-label="Notifications" title={user.settings.notifications ? 'Notifications: on' : 'Notifications: off'} data-muted={!user.settings.notifications} onClick={() => onSectionChange('profile')}>
               <svg viewBox="0 0 24 24" aria-hidden="true" className="selector-icon notification-icon">
                 <path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 0 1-6 0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -167,7 +176,7 @@ export function Dashboard({
           ))}
         </nav>
 
-        {activeSection === 'lessons' ? <LessonsPage language={language} /> : activeSection === 'vocabulary' ? <VocabularyPage language={language} /> : activeSection === 'tests' ? <TestsPage language={language} /> : activeSection === 'progress' ? <ProgressPage language={language} onNavigate={onSectionChange} /> : <div className="promo-card" id="home-section">
+        {activeSection === 'lessons' ? <LessonsPage language={language} /> : activeSection === 'vocabulary' ? <VocabularyPage language={language} /> : activeSection === 'tests' ? <TestsPage language={language} /> : activeSection === 'profile' ? <ProfilePage user={user} language={language} theme={theme} onUserChange={onUserChange} onLanguageChange={onLanguageChange} onThemeChange={onThemeChange} onSettingsChange={onSettingsChange} onNavigate={onSectionChange} onLogout={onLogout} /> : <div className="promo-card" id="home-section">
           <div className="promo-topbar">
             <div className="brand-mark small" aria-label="Japanese learning icon">にほんご</div>
           </div>

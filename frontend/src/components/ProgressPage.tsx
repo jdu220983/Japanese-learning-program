@@ -5,6 +5,7 @@ import { ProgressSnapshot } from '../types/progress';
 type ProgressPageProps = {
   language: Language;
   onNavigate: (section: 'lessons' | 'vocabulary') => void;
+  embedded?: boolean;
 };
 
 const copy: Record<Language, Record<string, string>> = {
@@ -21,7 +22,7 @@ function formatDuration(seconds: number | null) {
   return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
-export function ProgressPage({ language, onNavigate }: ProgressPageProps) {
+export function ProgressPage({ language, onNavigate, embedded = false }: ProgressPageProps) {
   const labels = copy[language];
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null);
   const [error, setError] = useState('');
@@ -30,7 +31,7 @@ export function ProgressPage({ language, onNavigate }: ProgressPageProps) {
   useEffect(() => {
     const controller = new AbortController();
     setIsLoading(true);
-    fetch('/api/v1/progress', { signal: controller.signal })
+    fetch('/api/v1/progress', { signal: controller.signal, credentials: 'same-origin' })
       .then((response) => { if (!response.ok) throw new Error('Progress request failed'); return response.json() as Promise<ProgressSnapshot>; })
       .then(setSnapshot)
       .catch((requestError: Error) => { if (requestError.name !== 'AbortError') setError(labels.empty); })
@@ -45,7 +46,7 @@ export function ProgressPage({ language, onNavigate }: ProgressPageProps) {
   const hasActivity = snapshot.activity.length > 0;
 
   return <section className="progress-page">
-    <div className="progress-heading"><div><p className="lessons-eyebrow">LEARNING ANALYTICS</p><h2>{labels.title}</h2><p>{labels.subtitle}</p></div></div>
+    {!embedded && <div className="progress-heading"><div><p className="lessons-eyebrow">LEARNING ANALYTICS</p><h2>{labels.title}</h2><p>{labels.subtitle}</p></div></div>}
     <div className="progress-summary-grid">
       <article className="overall-progress-card"><div className="progress-ring" style={progressStyle}><div><strong>{snapshot.overall.percentage}%</strong><span>{labels.completed}</span></div></div><div><h3>{labels.overall}</h3><p>{snapshot.overall.completed} / {snapshot.overall.total} {labels.lessons}</p><button type="button" className="primary-button compact" onClick={() => onNavigate('lessons')}>{snapshot.overall.total ? labels.continue : labels.start}</button></div></article>
       <StatCard label={labels.correct} value={snapshot.answers.available ? String(snapshot.answers.correct) : '—'} tone="positive" note={snapshot.answers.accuracy === null ? labels.unavailable : `${snapshot.answers.accuracy}%`} />

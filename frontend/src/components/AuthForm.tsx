@@ -8,6 +8,7 @@ type AuthFormProps = {
   mode: AuthMode;
   agree: boolean;
   errors: Record<string, string>;
+  isSubmitting?: boolean;
   onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onToggleMode: () => void;
@@ -48,6 +49,7 @@ export function AuthForm({
   mode,
   agree,
   errors,
+  isSubmitting = false,
   onChange,
   onSubmit,
   onToggleMode,
@@ -86,9 +88,9 @@ export function AuthForm({
         <label className={`field ${errors.email ? 'invalid' : ''}`}>
           <span>{labels.email}</span>
           <input
-            type="email"
+            type={isLogin ? 'text' : 'email'}
             name="email"
-            placeholder="you@example.com"
+            placeholder={isLogin ? 'you@example.com / username' : 'you@example.com'}
             autoComplete={isLogin ? 'username' : 'email'}
             value={form.email}
             onChange={onChange}
@@ -212,7 +214,9 @@ export function AuthForm({
 
         {!isLogin && errors.agree && <small className="error-message error-inline">{errors.agree}</small>}
 
-        <button type="submit" className="primary-button" disabled={!isLogin && !agree}>
+        {errors.form && <p className="error-message error-inline form-error" role="alert">{errors.form}</p>}
+
+        <button type="submit" className="primary-button" disabled={isSubmitting || (!isLogin && !agree)}>
           {isLogin ? labels.login : labels.create}
         </button>
       </form>

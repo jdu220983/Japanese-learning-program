@@ -11,10 +11,10 @@ const levels: JlptLevel[] = ['n5', 'n4', 'n3', 'n2', 'n1'];
 const apiUrl = '/api/v1/vocabulary';
 
 const copy: Record<Language, Labels> = {
-  ru: { title: 'Слова', subtitle: 'Изучайте японские слова шаг за шагом', levelSub: 'Изучить японскую лексику', start: 'Начать', continue: 'Продолжить', back: 'Назад', search: 'Поиск по словам и урокам', all: 'Все', notStarted: 'Не начато', inProgress: 'В процессе', completed: 'Завершено', lesson: 'Урок', minutes: 'мин', words: 'слов', learned: 'Изучено', reveal: 'Показать перевод', hide: 'Скрыть перевод', review: 'Только неизученные', mark: 'Отметить урок завершённым', previous: 'Предыдущий урок', next: 'Следующий урок', error: 'Не удалось загрузить слова.', empty: 'Уроки не найдены', correct: 'Верно', incorrect: 'Неверно', exercise: 'Практика' },
-  uz: { title: 'So‘zlar', subtitle: 'Yaponcha so‘zlarni bosqichma-bosqich o‘rganing', levelSub: 'Yaponcha lug‘atni o‘rganish', start: 'Boshlash', continue: 'Davom etish', back: 'Orqaga', search: 'So‘z va darslarni qidirish', all: 'Barchasi', notStarted: 'Boshlanmagan', inProgress: 'Jarayonda', completed: 'Tugallangan', lesson: 'Dars', minutes: 'daq', words: 'so‘z', learned: 'O‘rganildi', reveal: 'Tarjimani ko‘rsatish', hide: 'Tarjimani yashirish', review: 'Faqat o‘rganilmaganlar', mark: 'Darsni tugallangan deb belgilash', previous: 'Oldingi dars', next: 'Keyingi dars', error: 'So‘zlarni yuklab bo‘lmadi.', empty: 'Darslar topilmadi', correct: 'To‘g‘ri', incorrect: 'Noto‘g‘ri', exercise: 'Mashq' },
-  en: { title: 'Vocabulary', subtitle: 'Learn Japanese words step by step', levelSub: 'Learn Japanese vocabulary', start: 'Start', continue: 'Continue', back: 'Back', search: 'Search words and lessons', all: 'All', notStarted: 'Not started', inProgress: 'In progress', completed: 'Completed', lesson: 'Lesson', minutes: 'min', words: 'words', learned: 'Learned', reveal: 'Show translation', hide: 'Hide translation', review: 'Unlearned only', mark: 'Mark lesson complete', previous: 'Previous lesson', next: 'Next lesson', error: 'Could not load vocabulary.', empty: 'No lessons found', correct: 'Correct', incorrect: 'Incorrect', exercise: 'Practice' },
-  ja: { title: '単語', subtitle: '日本語の単語を一歩ずつ学びましょう', levelSub: '日本語の語彙を学ぶ', start: '開始', continue: '続ける', back: '戻る', search: '単語とレッスンを検索', all: 'すべて', notStarted: '未開始', inProgress: '進行中', completed: '完了', lesson: 'レッスン', minutes: '分', words: '単語', learned: '学習済み', reveal: '訳を表示', hide: '訳を隠す', review: '未学習のみ', mark: 'レッスンを完了にする', previous: '前のレッスン', next: '次のレッスン', error: '単語を読み込めませんでした。', empty: 'レッスンが見つかりません', correct: '正解', incorrect: '不正解', exercise: '練習' },
+  ru: { title: 'Слова', subtitle: 'Изучайте японские слова шаг за шагом', levelSub: 'Изучить японскую лексику', start: 'Начать', continue: 'Продолжить', back: 'Назад', search: 'Поиск по словам и урокам', all: 'Все', notStarted: 'Не начато', inProgress: 'В процессе', completed: 'Завершено', lesson: 'Урок', minutes: 'мин', words: 'слов', learned: 'Изучено', markLearned: 'Отметить как изученное', reveal: 'Показать перевод', hide: 'Скрыть перевод', review: 'Только неизученные', mark: 'Отметить урок завершённым', previous: 'Предыдущий урок', next: 'Следующий урок', error: 'Не удалось загрузить слова.', empty: 'Уроки не найдены', correct: 'Верно', incorrect: 'Неверно', exercise: 'Практика' },
+  uz: { title: 'So‘zlar', subtitle: 'Yaponcha so‘zlarni bosqichma-bosqich o‘rganing', levelSub: 'Yaponcha lug‘atni o‘rganish', start: 'Boshlash', continue: 'Davom etish', back: 'Orqaga', search: 'So‘z va darslarni qidirish', all: 'Barchasi', notStarted: 'Boshlanmagan', inProgress: 'Jarayonda', completed: 'Tugallangan', lesson: 'Dars', minutes: 'daq', words: 'so‘z', learned: 'O‘rganildi', markLearned: 'O‘rganildi deb belgilash', reveal: 'Tarjimani ko‘rsatish', hide: 'Tarjimani yashirish', review: 'Faqat o‘rganilmaganlar', mark: 'Darsni tugallangan deb belgilash', previous: 'Oldingi dars', next: 'Keyingi dars', error: 'So‘zlarni yuklab bo‘lmadi.', empty: 'Darslar topilmadi', correct: 'To‘g‘ri', incorrect: 'Noto‘g‘ri', exercise: 'Mashq' },
+  en: { title: 'Vocabulary', subtitle: 'Learn Japanese words step by step', levelSub: 'Learn Japanese vocabulary', start: 'Start', continue: 'Continue', back: 'Back', search: 'Search words and lessons', all: 'All', notStarted: 'Not started', inProgress: 'In progress', completed: 'Completed', lesson: 'Lesson', minutes: 'min', words: 'words', learned: 'Learned', markLearned: 'Mark as learned', reveal: 'Show translation', hide: 'Hide translation', review: 'Unlearned only', mark: 'Mark lesson complete', previous: 'Previous lesson', next: 'Next lesson', error: 'Could not load vocabulary.', empty: 'No lessons found', correct: 'Correct', incorrect: 'Incorrect', exercise: 'Practice' },
+  ja: { title: '単語', subtitle: '日本語の単語を一歩ずつ学びましょう', levelSub: '日本語の語彙を学ぶ', start: '開始', continue: '続ける', back: '戻る', search: '単語とレッスンを検索', all: 'すべて', notStarted: '未開始', inProgress: '進行中', completed: '完了', lesson: 'レッスン', minutes: '分', words: '単語', learned: '学習済み', markLearned: '覚えたにする', reveal: '訳を表示', hide: '訳を隠す', review: '未学習のみ', mark: 'レッスンを完了にする', previous: '前のレッスン', next: '次のレッスン', error: '単語を読み込めませんでした。', empty: 'レッスンが見つかりません', correct: '正解', incorrect: '不正解', exercise: '練習' },
 };
 
 const levelSubtitles: Record<Language, Record<JlptLevel, string>> = {
@@ -54,10 +54,16 @@ export function VocabularyPage({ language }: VocabularyPageProps) {
 
   useEffect(() => {
     if (!view.lessonId) { setDetail(null); return; }
-    fetch(`${apiUrl}/${view.lessonId}`)
-      .then((response) => response.json() as Promise<VocabularyLesson>)
+    const controller = new AbortController();
+    fetch(`${apiUrl}/${view.lessonId}`, { signal: controller.signal })
+      .then((response) => { if (!response.ok) throw new Error(labels.error); return response.json() as Promise<VocabularyLesson>; })
       .then(setDetail)
-      .catch(() => setError(labels.error));
+      .catch((requestError: Error) => {
+        if (requestError.name === 'AbortError') return;
+        setError(labels.error);
+        setView((current) => ({ ...current, lessonId: null }));
+      });
+    return () => controller.abort();
   }, [labels.error, view.lessonId]);
 
   const levelLessons = lessons.filter((lesson) => lesson.jlpt_level === view.level);
@@ -71,26 +77,37 @@ export function VocabularyPage({ language }: VocabularyPageProps) {
   const back = () => setView((current) => current.lessonId ? { ...current, lessonId: null } : { level: null, lessonId: null });
 
   const updateLessonStatus = async (lessonId: string, nextStatus: VocabularyStatus) => {
-    const response = await fetch(`${apiUrl}/${lessonId}/progress`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: nextStatus }) });
-    if (!response.ok) return;
+    try {
+      const response = await fetch(`${apiUrl}/${lessonId}/progress`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ status: nextStatus }) });
+      if (!response.ok) throw new Error(labels.error);
+    } catch {
+      setError(labels.error);
+      return;
+    }
     setLessons((current) => current.map((lesson) => lesson.id === lessonId ? { ...lesson, status: nextStatus } : lesson));
     setDetail((current) => current?.id === lessonId ? { ...current, status: nextStatus } : current);
   };
 
   const updateItemLearned = async (item: VocabularyItem) => {
     const learned = !item.learned;
-    const response = await fetch(`${apiUrl}/items/${item.id}/progress`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ learned }) });
-    if (!response.ok || !detail) return;
+    try {
+      const response = await fetch(`${apiUrl}/items/${item.id}/progress`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ learned }) });
+      if (!response.ok) throw new Error(labels.error);
+    } catch {
+      setError(labels.error);
+      return;
+    }
+    if (!detail) return;
     setDetail({ ...detail, items: detail.items?.map((current) => current.id === item.id ? { ...current, learned } : current), learned_items: detail.learned_items + (learned ? 1 : -1) });
   };
 
   if (detail && view.lessonId) {
-    const ordered = levelLessons.sort((a, b) => a.lesson_number - b.lesson_number);
+    const ordered = [...levelLessons].sort((a, b) => a.lesson_number - b.lesson_number);
     const index = ordered.findIndex((lesson) => lesson.id === detail.id);
     return <section className="vocabulary-page vocabulary-detail-page">
       <button type="button" className="lessons-back-button" onClick={back}>← {labels.back}</button>
       <div className="vocabulary-detail-heading"><p className="lessons-eyebrow">JLPT {detail.jlpt_level.toUpperCase()} · {labels.lesson} {detail.lesson_number}</p><h2>{detail.title}</h2><p>{detail.description}</p><div className="vocabulary-progress-line"><span>{detail.learned_items}/{detail.total_items} {labels.learned}</span><div className="progress-track"><span style={{ width: `${detail.total_items ? detail.learned_items / detail.total_items * 100 : 0}%` }} /></div></div></div>
-      <div className="vocabulary-item-grid">{detail.items?.map((item) => <article className={`vocabulary-item-card ${item.learned ? 'learned' : ''}`} key={item.id}><div className="vocabulary-word-row"><h3>{item.japanese}</h3><button type="button" className="learned-toggle" onClick={() => updateItemLearned(item)}>{item.learned ? labels.learned : 'O‘rganildi'}</button></div><p className="vocabulary-reading">{item.hiragana}{item.romaji && ` · ${item.romaji}`}</p><div className="vocabulary-meaning"><strong>{revealed[item.id] ? item.meaning : '••••••'}</strong><button type="button" className="text-button" onClick={() => setRevealed((current) => ({ ...current, [item.id]: !current[item.id] }))}>{revealed[item.id] ? labels.hide : labels.reveal}</button></div><p>{item.usage}</p><div className="vocabulary-example"><strong>{item.example}</strong><span>{item.example_reading}</span>{item.example_romaji && <span>{item.example_romaji}</span>}{revealed[item.id] && <p>{item.example_translation}</p>}</div></article>)}</div>
+      <div className="vocabulary-item-grid">{detail.items?.map((item) => <article className={`vocabulary-item-card ${item.learned ? 'learned' : ''}`} key={item.id}><div className="vocabulary-word-row"><h3>{item.japanese}</h3><button type="button" className="learned-toggle" onClick={() => updateItemLearned(item)}>{item.learned ? labels.learned : labels.markLearned}</button></div><p className="vocabulary-reading">{item.hiragana}{item.romaji && ` · ${item.romaji}`}</p><div className="vocabulary-meaning"><strong>{revealed[item.id] ? item.meaning : '••••••'}</strong><button type="button" className="text-button" onClick={() => setRevealed((current) => ({ ...current, [item.id]: !current[item.id] }))}>{revealed[item.id] ? labels.hide : labels.reveal}</button></div><p>{item.usage}</p><div className="vocabulary-example"><strong>{item.example}</strong><span>{item.example_reading}</span>{item.example_romaji && <span>{item.example_romaji}</span>}{revealed[item.id] && <p>{item.example_translation}</p>}</div></article>)}</div>
       {detail.items && detail.items.length > 0 && <VocabularyExercise items={detail.items} labels={labels} />}
       <div className="lesson-navigation"><button type="button" className="secondary-button" disabled={index <= 0} onClick={() => index > 0 && openLesson(ordered[index - 1].id)}>{labels.previous}</button><button type="button" className="primary-button compact" onClick={() => updateLessonStatus(detail.id, 'completed')}>{detail.status === 'completed' ? labels.completed : labels.mark}</button><button type="button" className="primary-button compact" disabled={index === ordered.length - 1} onClick={() => index < ordered.length - 1 && openLesson(ordered[index + 1].id)}>{labels.next}</button></div>
     </section>;

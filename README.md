@@ -1,16 +1,12 @@
-<<<<<<< HEAD
-# Japanese-learning-program
-=======
 # Japanese Language Learning Application
 
-Это стартовый каркас приложения для изучения иностранных языков, в первую очередь японского.
+Приложение для изучения японского языка: уроки грамматики и кандзи по уровням JLPT, словарь, тесты, прогресс и админ-панель.
 
-## Что включено
+## Стек
 
-- Backend API на FastAPI
-- Frontend на React + TypeScript + Vite
-- Модульная структура для уроков, слов, грамматики, kanji и прогресса
-- Готовый шаблон для расширения под требования ТЗ
+- Backend: Python 3.12, FastAPI, SQLite (модуль `sqlite3`)
+- Frontend: React 18, TypeScript, Vite 7
+- Аутентификация администратора: bcrypt + JWT (HS256)
 
 ## Структура проекта
 
@@ -18,43 +14,39 @@
 .
 ├── backend/
 │   ├── app/
-│   │   ├── api/
-│   │   │   └── routes/
-│   │   ├── core/
-│   │   ├── db/
-│   │   ├── models/
-│   │   ├── schemas/
-│   │   ├── services/
-│   │   ├── utils/
-│   │   └── main.py
+│   │   ├── api/routes/       # learning.py (уроки, словарь, прогресс), admin.py
+│   │   ├── core/             # config.py, security.py, hash_password.py
+│   │   ├── db.py             # подключение к SQLite, схема, начальные данные
+│   │   ├── seed_data.py      # начальный контент курсов
+│   │   └── main.py           # точка входа FastAPI
+│   ├── tests/                # pytest: API, авторизация, безопасность
 │   ├── requirements.txt
 │   └── .env.example
 ├── frontend/
-│   ├── src/
+│   ├── src/                  # components/, data/, types/
 │   ├── package.json
-│   ├── tsconfig.json
-│   ├── vite.config.ts
-│   ├── index.html
-│   └── .env.example
-├── docs/
-│   └── architecture.md
-├── .gitignore
+│   └── vite.config.ts
+├── docs/architecture.md
 └── docker-compose.yml
 ```
 
-## Как запускать
+## Запуск
 
 ### Backend
 
 ```bash
 cd backend
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+.venv\Scripts\activate          # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
+База данных создаётся автоматически в `backend/data/learning.db` (папка не попадает в Git).
+
 ### Frontend
+
+Нужен Node.js 20.19+ или 22.12+.
 
 ```bash
 cd frontend
@@ -62,54 +54,52 @@ npm install
 npm run dev
 ```
 
-## Архитектура по слоям
+Откройте http://localhost:5173. Админ-панель: http://localhost:5173/admin.
 
-### Backend
+## Настройка администратора
 
-- app.main — точка входа FastAPI
-- app.api.routes — маршруты API
-- app.schemas — входные/выходные DTO
-- app.models — таблицы и сущности базы данных
-- app.services — бизнес-логика
-- app.db — подключение к БД и миграции
-- app.core — конфигурация, безопасность, константы
+1. Скопируйте `backend/.env.example` в `backend/.env` (файл `.env` не попадает в Git).
+2. Сгенерируйте хеш пароля и секрет JWT:
 
-### Frontend
+   ```bash
+   cd backend
+   python -m app.core.hash_password
+   ```
 
-- src/pages — страницы приложения
-- src/components — переиспользуемые UI-компоненты
-- src/features — модульные части функциональности
-- src/services — работа с API
-- src/store — состояние приложения
-- src/hooks — кастомные hooks
-- src/types — типы TypeScript
+   Скрипт спросит пароль (не менее 12 символов, ввод не отображается) и выведет две строки
+   `ADMIN_PASSWORD_HASH=...` и `ADMIN_JWT_SECRET=...`. Вставьте их в `backend/.env`.
+3. Перезапустите backend.
 
-## Рекомендуемое наполнение функционала
+Пароль в открытом виде (`ADMIN_PASSWORD`) больше не принимается. Слабые секреты JWT (короче 32 символов
+или известные значения по умолчанию) отклоняются. После 5 неудачных попыток входа с одного адреса
+вход блокируется на 15 минут.
 
-- Авторизация и профиль пользователя
-- Курсы: beginner, intermediate, advanced
-- Лексика по темам
-- Грамматика и упражнения
-- Kanji / hiragana / katakana
-- Система повторений (Spaced repetition)
-- Статистика и прогресс
-- Ежедневные задания и streak
-- Тесты и мини-игры
+## Тесты
 
-## Рекомендации по стеку
+```bash
+cd backend
+python -m pytest
+```
 
-- Backend: Python + FastAPI + SQLAlchemy + SQLite/PostgreSQL
-- Frontend: React + TypeScript + Vite + Tailwind CSS
-- Auth: JWT
-- База: SQLite для локальной разработки, PostgreSQL для продакшна
-- Deployment: Docker + Docker Compose
+Тесты используют временную базу данных и не трогают `backend/data/learning.db`.
 
-## Следующий шаг
+```bash
+cd frontend
+npm run build   # проверка типов TypeScript + сборка
+```
 
-Для проекта под конкретное ТЗ можно отдельно добавить:
+## Ограничения текущей версии
 
-1. список сущностей и таблиц,
-2. описание API-роутов,
-3. структуру UI-экранов,
-4. модель прогресса и системы повторения.
->>>>>>> 3e5f442 (first version)
+- Учётных записей учеников пока нет: весь прогресс хранится в одном демо-профиле (`demo_user`).
+  Идентификатор пользователя определяется на сервере (`app.core.security.current_user_id`),
+  клиент не может его подменить. Для нескольких учеников нужна регистрация и вход.
+- Регистрация и вход на главной странице пока работают только в браузере (без сервера).
+- Раздел «Тесты» содержит один демонстрационный вопрос; `/api/v1/dashboard` возвращает демо-данные.
+- Ограничение попыток входа хранится в памяти одного процесса.
+
+## План развития
+
+- Учётные записи учеников (users, bcrypt, JWT) и привязка прогресса к ним
+- Переход на PostgreSQL (SQLAlchemy + Alembic) для продакшна
+- Система интервальных повторений (SRS), тесты с сохранением результатов
+- Наполнение контентом остальных уроков
