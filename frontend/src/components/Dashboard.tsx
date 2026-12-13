@@ -1,8 +1,10 @@
 import { LanguageSelector } from './LanguageSelector';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { LessonsPage } from './LessonsPage';
-import { VocabularyPage } from './VocabularyPage';
 import { ProfilePage } from './ProfilePage';
+import { FlashcardDecks } from './FlashcardsPage';
+import { VocabularyBrowser } from './VocabularyBrowser';
+import { useState } from 'react';
 import { TestsPage } from './TestsPage';
 import { Language, ThemeMode, User, UserSettings } from '../types/auth';
 
@@ -176,7 +178,7 @@ export function Dashboard({
           ))}
         </nav>
 
-        {activeSection === 'lessons' ? <LessonsPage language={language} /> : activeSection === 'vocabulary' ? <VocabularyPage language={language} /> : activeSection === 'tests' ? <TestsPage language={language} /> : activeSection === 'profile' ? <ProfilePage user={user} language={language} theme={theme} onUserChange={onUserChange} onLanguageChange={onLanguageChange} onThemeChange={onThemeChange} onSettingsChange={onSettingsChange} onNavigate={onSectionChange} onLogout={onLogout} /> : <div className="promo-card" id="home-section">
+        {activeSection === 'lessons' ? <LessonsPage language={language} /> : activeSection === 'vocabulary' ? <VocabularySection language={language} /> : activeSection === 'tests' ? <TestsPage language={language} /> : activeSection === 'profile' ? <ProfilePage user={user} language={language} theme={theme} onUserChange={onUserChange} onLanguageChange={onLanguageChange} onThemeChange={onThemeChange} onSettingsChange={onSettingsChange} onNavigate={onSectionChange} onLogout={onLogout} /> : <div className="promo-card" id="home-section">
           <div className="promo-topbar">
             <div className="brand-mark small" aria-label="Japanese learning icon">にほんご</div>
           </div>
@@ -206,5 +208,26 @@ export function Dashboard({
         </div>}
       </div>
     </main>
+  );
+}
+
+const vocabularyTabs: Record<Language, { words: string; cards: string }> = {
+  uz: { words: 'So‘zlar', cards: 'Kartochkalar' },
+  ru: { words: 'Слова', cards: 'Карточки' },
+  en: { words: 'Words', cards: 'Flashcards' },
+  ja: { words: '単語', cards: 'フラッシュカード' },
+};
+
+function VocabularySection({ language }: { language: Language }) {
+  const [tab, setTab] = useState<'words' | 'cards'>('words');
+  const labels = vocabularyTabs[language];
+  return (
+    <div className="section-with-switch">
+      <div className="segmented" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'words'} className={tab === 'words' ? 'active' : ''} onClick={() => setTab('words')}>単語 · {labels.words}</button>
+        <button type="button" role="tab" aria-selected={tab === 'cards'} className={tab === 'cards' ? 'active' : ''} onClick={() => setTab('cards')}>🃏 {labels.cards}</button>
+      </div>
+      {tab === 'words' ? <VocabularyBrowser language={language} /> : <FlashcardDecks language={language} />}
+    </div>
   );
 }

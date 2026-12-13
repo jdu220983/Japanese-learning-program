@@ -16,6 +16,11 @@ WEAK_SECRETS = {"change_me", "changeme", "secret", "superadmmin123", "password",
 MIN_SECRET_LENGTH = 32
 
 
+def is_production() -> bool:
+    """APP_ENV=production switches every security-relevant default to its safe value."""
+    return os.getenv("APP_ENV", "development").strip().lower() == "production"
+
+
 def db_path() -> Path:
     custom = os.getenv("LEARNING_DB_PATH")
     return Path(custom) if custom else BACKEND_DIR / "data" / "learning.db"
@@ -27,7 +32,7 @@ def cors_origins() -> list[str]:
 
 
 def api_docs_enabled() -> bool:
-    return os.getenv("ENABLE_API_DOCS", "true").lower() in {"1", "true", "yes"}
+    return os.getenv("ENABLE_API_DOCS", "false" if is_production() else "true").lower() in {"1", "true", "yes"}
 
 
 def admin_token_hours() -> int:
@@ -45,6 +50,8 @@ def session_secret() -> str:
     restarts without any manual setup.
     """
     configured = os.getenv("USER_JWT_SECRET", "")
+    if not configured and is_production():
+        raise RuntimeError("USER_JWT_SECRET must be set when APP_ENV=production")
     if configured:
         if len(configured) < MIN_SECRET_LENGTH or configured.lower() in WEAK_SECRETS:
             raise RuntimeError("USER_JWT_SECRET is too weak; use at least 32 random characters")
@@ -67,11 +74,25 @@ def session_secret() -> str:
 
 def session_days() -> int:
     try:
-        return max(1, min(90, int(os.getenv("SESSION_DAYS", "30"))))
+        return max(1, min(90, int(os.getenv("SESSION_DAYS", "14"))))
     except ValueError:
-        return 30
+        return 14
 
 
 def cookie_secure() -> bool:
     """Send the session cookie over HTTPS only (enable in production)."""
+    if is_production():
+        return True  # never send the session cookie over plain HTTP in production
     return os.getenv("COOKIE_SECURE", "false").lower() in {"1", "true", "yes"}
+
+
+def migrate_demo_progress() -> bool:
+    """Give progress saved before accounts existed (user 'demo_user') to the first account.
+
+    Useful once on an existing development database; off in production.
+    """
+    default = "false" if is_production() else "true"
+    return os.getenv("MIGRATE_DEMO_PROGRESS", default).lower() in {"1", "true", "yes"}
+
+
+MAX_REQUEST_BYTES = 1024 * 1024  # JSON bodies; avatar/image uploads have their own limit

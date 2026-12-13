@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Language } from '../types/auth';
 import { JlptLevel, Lesson, LessonCategory } from '../types/lessons';
+import { KanjiPage } from './KanjiPage';
 
 type LessonsPageProps = { language: Language };
 type View = { category: LessonCategory | null; level: JlptLevel | null; lessonId: string | null };
@@ -96,6 +97,11 @@ export function LessonsPage({ language }: LessonsPageProps) {
     }
     setLessons((current) => current.map((item) => item.id === lesson.id ? { ...item, status } : item));
   };
+
+  // Kanji are organised by JLPT level only (no lessons): they have their own page.
+  if (view.category === 'kanji') {
+    return <KanjiPage language={language} onBack={() => setView({ category: null, level: null, lessonId: null })} />;
+  }
 
   if (selectedLesson) {
     const nextLesson = categoryLessons[selectedIndex + 1];

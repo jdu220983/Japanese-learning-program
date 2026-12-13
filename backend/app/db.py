@@ -1,15 +1,18 @@
 """SQLite access: one schema/seed pass per process, then cheap per-request connections."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
+from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 from app.core.config import db_path
-from app.seed_data import LESSON_CONTENT, SEED_LESSONS, SEED_TESTS, VOCABULARY_ITEMS, VOCABULARY_SEEDS
+from app.migrations_v4 import kanji_id, migrate_v4
+from app.seed_data import KANJI_ITEMS, LESSON_CONTENT, SEED_LESSONS, SEED_TESTS, VOCABULARY_ITEMS, VOCABULARY_SEEDS
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS lessons (
@@ -139,6 +142,114 @@ CREATE TABLE IF NOT EXISTS test_attempts (
 CREATE INDEX IF NOT EXISTS idx_test_attempts_user ON test_attempts(user_id, created_at);
 """
 
+# Server-side sessions: a session can be revoked (logout, password change)
+# even though the browser may still hold a copy of the cookie.
+SESSIONS_SQL = """
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
+"""
+
+# Stage 2: individual kanji, word/kanji pictures, flashcard sessions and review history.
+FLASHCARDS_SQL = """
+CREATE TABLE IF NOT EXISTS kanji_items (
+    id TEXT PRIMARY KEY,
+    lesson_id TEXT NOT NULL REFERENCES lessons(id),
+    position INTEGER NOT NULL DEFAULT 0,
+    character TEXT NOT NULL,
+    meaning TEXT NOT NULL,
+    onyomi TEXT NOT NULL DEFAULT '',
+    kunyomi TEXT NOT NULL DEFAULT '',
+    stroke_count INTEGER NOT NULL CHECK(stroke_count BETWEEN 1 AND 40),
+    example_word TEXT NOT NULL DEFAULT '',
+    example_reading TEXT NOT NULL DEFAULT '',
+    example_translation TEXT NOT NULL DEFAULT '',
+    example_sentence TEXT NOT NULL DEFAULT '',
+    sentence_reading TEXT NOT NULL DEFAULT '',
+    sentence_translation TEXT NOT NULL DEFAULT '',
+    published INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_kanji_items_lesson ON kanji_items(lesson_id, position);
+
+CREATE TABLE IF NOT EXISTS item_images (
+    card_type TEXT NOT NULL CHECK(card_type IN ('vocabulary', 'kanji')),
+    card_id TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(card_type, card_id)
+);
+
+-- One study run through a deck. `queue` is the ordered list of card ids still to
+-- show (head = current card); `learned` lists cards answered Easy in this run.
+CREATE TABLE IF NOT EXISTS flashcard_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    deck_type TEXT NOT NULL CHECK(deck_type IN ('vocabulary', 'kanji')),
+    deck_id TEXT NOT NULL,
+    jlpt_level TEXT NOT NULL,
+    total INTEGER NOT NULL,
+    queue TEXT NOT NULL,
+    learned TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL CHECK(status IN ('active', 'paused', 'completed')),
+    easy INTEGER NOT NULL DEFAULT 0,
+    hard INTEGER NOT NULL DEFAULT 0,
+    again INTEGER NOT NULL DEFAULT 0,
+    seconds INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+);
+-- at most one unfinished run per learner and deck
+CREATE UNIQUE INDEX IF NOT EXISTS idx_flashcard_sessions_open
+    ON flashcard_sessions(user_id, deck_type, deck_id) WHERE status != 'completed';
+
+-- Long-term state of every card for every learner (used to order the next run).
+CREATE TABLE IF NOT EXISTS card_progress (
+    user_id TEXT NOT NULL,
+    card_type TEXT NOT NULL CHECK(card_type IN ('vocabulary', 'kanji')),
+    card_id TEXT NOT NULL,
+    jlpt_level TEXT NOT NULL,
+    reviews INTEGER NOT NULL DEFAULT 0,
+    easy INTEGER NOT NULL DEFAULT 0,
+    hard INTEGER NOT NULL DEFAULT 0,
+    again INTEGER NOT NULL DEFAULT 0,
+    last_rating TEXT,
+    mastered INTEGER NOT NULL DEFAULT 0,
+    last_reviewed_at TEXT,
+    PRIMARY KEY(user_id, card_type, card_id)
+);
+
+-- Every answer ever given (history).
+CREATE TABLE IF NOT EXISTS flashcard_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    session_id INTEGER NOT NULL REFERENCES flashcard_sessions(id),
+    card_type TEXT NOT NULL,
+    card_id TEXT NOT NULL,
+    jlpt_level TEXT NOT NULL,
+    rating TEXT NOT NULL CHECK(rating IN ('easy', 'hard', 'again')),
+    seconds INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_flashcard_reviews_user ON flashcard_reviews(user_id, created_at);
+"""
+
+# Ordered, append-only list. Each entry runs exactly once per database, inside a
+# transaction, and is recorded in schema_migrations. Never edit an applied entry:
+# add a new one instead.
+MIGRATIONS: list[tuple[int, "str | Callable[[sqlite3.Connection], None]"]] = [
+    (1, SCHEMA),          # baseline (all CREATE ... IF NOT EXISTS: safe on existing databases)
+    (2, SESSIONS_SQL),
+    (3, FLASHCARDS_SQL),
+    (4, migrate_v4),      # textbooks + kanji by JLPT level (Python: rebuilds vocabulary_lessons)
+]
+
 _init_lock = threading.Lock()
 _initialized_for: Path | None = None
 
@@ -147,7 +258,44 @@ def _open(path: Path) -> sqlite3.Connection:
     database = sqlite3.connect(path, timeout=10)
     database.row_factory = sqlite3.Row
     database.execute("PRAGMA foreign_keys = ON")
+    database.execute("PRAGMA busy_timeout = 10000")
     return database
+
+
+def migrate(database: sqlite3.Connection) -> list[int]:
+    """Apply pending migrations; returns the versions applied now."""
+    database.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+    database.commit()
+    done = {row[0] for row in database.execute("SELECT version FROM schema_migrations")}
+    pending = [(version, step) for version, step in MIGRATIONS if version not in done]
+    if not pending:
+        return []
+    applied = []
+    # Table rebuilds need foreign keys off (this PRAGMA only works outside a transaction);
+    # integrity is checked before they are switched back on.
+    database.execute("PRAGMA foreign_keys = OFF")
+    try:
+        for version, step in pending:
+            stamp = datetime.now(timezone.utc).isoformat()
+            if callable(step):
+                database.execute("BEGIN")
+                try:
+                    step(database)
+                    database.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)", (version, stamp))
+                    problems = database.execute("PRAGMA foreign_key_check").fetchall()
+                    if problems:
+                        raise RuntimeError(f"Migration {version} broke foreign keys: {problems[:5]}")
+                    database.commit()
+                except Exception:
+                    database.rollback()
+                    raise
+            else:
+                # executescript() runs the whole block, so BEGIN/COMMIT make it all-or-nothing.
+                database.executescript(f"BEGIN;\n{step}\nINSERT INTO schema_migrations (version, applied_at) VALUES ({int(version)}, '{stamp}');\nCOMMIT;")
+            applied.append(version)
+    finally:
+        database.execute("PRAGMA foreign_keys = ON")
+    return applied
 
 
 def init_db() -> None:
@@ -166,7 +314,8 @@ def init_db() -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         database = _open(path)
         try:
-            database.executescript(SCHEMA)
+            database.execute("PRAGMA journal_mode = WAL")  # readers do not block the writer
+            migrate(database)
             seed_rows = [(*lesson, json.dumps(LESSON_CONTENT.get(lesson[0], {}), ensure_ascii=False)) for lesson in SEED_LESSONS]
             database.executemany(
                 """INSERT OR IGNORE INTO lessons
@@ -181,10 +330,13 @@ def init_db() -> None:
                 )
             database.executemany(
                 """INSERT OR IGNORE INTO vocabulary_lessons
-                (id, jlpt_level, lesson_number, title, description, estimated_duration)
-                VALUES (?, ?, ?, ?, ?, ?)""",
-                VOCABULARY_SEEDS,
+                (id, textbook_id, jlpt_level, lesson_number, title, description, estimated_duration)
+                VALUES (?, 'topics-' || ?, ?, ?, ?, ?, ?)""",
+                [(lesson_id, level, level, number, title, description, minutes)
+                 for lesson_id, level, number, title, description, minutes in VOCABULARY_SEEDS],
             )
+            seed_textbooks(database)
+            seed_kanji(database)
             for lesson_id, items in VOCABULARY_ITEMS.items():
                 database.executemany(
                     """INSERT OR IGNORE INTO vocabulary_items
@@ -203,6 +355,59 @@ def init_db() -> None:
         finally:
             database.close()
         _initialized_for = path
+
+
+# Textbooks whose lessons the administrator fills in by hand (no word lists are shipped).
+TEXTBOOKS = (
+    ("mnn-1", "Minna no Nihongo I", "n5", 1, range(1, 26)),
+    ("mnn-2", "Minna no Nihongo II", "n4", 2, range(26, 51)),
+)
+
+
+def seed_textbooks(database: sqlite3.Connection) -> None:
+    for textbook_id, title, level, position, lessons in TEXTBOOKS:
+        database.execute("INSERT OR IGNORE INTO textbooks (id, title, jlpt_level, kind, position) VALUES (?, ?, ?, 'textbook', ?)",
+                         (textbook_id, title, level, position))
+        database.executemany("""INSERT OR IGNORE INTO vocabulary_lessons
+            (id, textbook_id, jlpt_level, lesson_number, title, description, estimated_duration)
+            VALUES (?, ?, ?, ?, ?, '', 20)""",
+            [(f"{textbook_id}-{number:02d}", textbook_id, level, number, f"Lesson {number}") for number in lessons])
+
+
+KANJI_FILE = Path(__file__).resolve().parent / "data" / "kanji.json"
+
+
+def seed_kanji(database: sqlite3.Connection) -> None:
+    """Load app/data/kanji.json. Only adds missing kanji/examples and fills empty
+    Uzbek translations; anything an administrator edited is never overwritten."""
+    raw = KANJI_FILE.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    stored = database.execute("SELECT value FROM app_meta WHERE key = 'kanji_data_sha256'").fetchone()
+    if stored and stored[0] == digest:
+        return
+    items = json.loads(raw)["kanji"]
+    level_position: dict[str, int] = {}
+    for item in items:
+        level_position[item["level"]] = level_position.get(item["level"], 0) + 1
+        database.execute("""INSERT OR IGNORE INTO kanji (id, character, jlpt_level, position, stroke_count, onyomi, kunyomi,
+            meaning_uz, meaning_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (item["id"], item["char"], item["level"], level_position[item["level"]], item["strokes"], item["onyomi"],
+             item["kunyomi"], item["meaning_uz"], item["meaning_en"]))
+        if item["meaning_uz"]:
+            database.execute("UPDATE kanji SET meaning_uz = ? WHERE id = ? AND meaning_uz IS NULL AND uz_verified = 0",
+                             (item["meaning_uz"], item["id"]))
+        for position, example in enumerate(item["examples"], start=1):
+            database.execute("""INSERT OR IGNORE INTO kanji_examples (kanji_id, position, word, reading, meaning_uz, meaning_en)
+                VALUES (?, ?, ?, ?, ?, ?)""", (item["id"], position, example["word"], example["reading"], example["uz"], example["en"]))
+            if example["uz"]:
+                database.execute("""UPDATE kanji_examples SET meaning_uz = ? WHERE kanji_id = ? AND position = ? AND meaning_uz IS NULL""",
+                                 (example["uz"], item["id"], position))
+    # meanings written by hand for the first kanji lessons fill remaining gaps (N3-N1 characters)
+    for lesson in KANJI_ITEMS.values():
+        for character, meaning, *_ in lesson:
+            database.execute("UPDATE kanji SET meaning_uz = ? WHERE id = ? AND meaning_uz IS NULL", (meaning, kanji_id(character)))
+    database.execute("INSERT INTO app_meta (key, value) VALUES ('kanji_data_sha256', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                     (digest,))
 
 
 def connection() -> sqlite3.Connection:

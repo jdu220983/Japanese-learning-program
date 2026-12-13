@@ -52,6 +52,7 @@ class VocabularyItemCreate(BaseModel):
 class VocabularyLessonCreate(BaseModel):
     id: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9-]+$")
     jlpt_level: JlptLevel
+    textbook_id: str | None = Field(default=None, max_length=40)  # default: the "Mavzular" textbook of the level
     lesson_number: int = Field(ge=1, le=10_000)
     title: str = Field(min_length=2, max_length=160)
     description: str = Field(min_length=2, max_length=500)
@@ -247,9 +248,9 @@ def create_vocabulary_lesson(lesson: VocabularyLessonCreate):
     with db() as database:
         try:
             database.execute("""INSERT INTO vocabulary_lessons
-                (id, jlpt_level, lesson_number, title, description, estimated_duration)
-                VALUES (?, ?, ?, ?, ?, ?)""", (lesson.id, lesson.jlpt_level, lesson.lesson_number, lesson.title,
-                                                lesson.description, lesson.estimated_duration))
+                (id, textbook_id, jlpt_level, lesson_number, title, description, estimated_duration)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""", (lesson.id, lesson.textbook_id or f"topics-{lesson.jlpt_level}", lesson.jlpt_level,
+                                                   lesson.lesson_number, lesson.title, lesson.description, lesson.estimated_duration))
             database.executemany("""INSERT INTO vocabulary_items
                 (id, lesson_id, japanese, hiragana, romaji, meaning, usage, example, example_reading, example_romaji, example_translation)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -303,6 +304,9 @@ def update_vocabulary_item_progress(item_id: str, progress: VocabularyItemProgre
     return {"item_id": item_id, **progress.model_dump(), "updated_at": now}
 
 
+HAS_WORDS = "EXISTS (SELECT 1 FROM vocabulary_items wi WHERE wi.lesson_id = l.id AND wi.published = 1)"
+
+
 def answers_summary(attempts) -> dict:
     """Real answer statistics from submitted tests (null answers count as skipped)."""
     correct = sum(row["correct"] for row in attempts)
@@ -323,10 +327,11 @@ def get_progress(user_id: str = Depends(current_user_id)):
             WHERE p.user_id = ? AND p.status = 'completed' AND l.published = 1 GROUP BY l.jlpt_level, l.category""",
             (user_id,)).fetchall()
         vocab_totals = database.execute(
-            "SELECT jlpt_level, COUNT(*) AS n FROM vocabulary_lessons WHERE published = 1 GROUP BY jlpt_level").fetchall()
+            # lessons without any word (e.g. textbook lessons not filled in yet) are not part of the learning load
+            "SELECT jlpt_level, COUNT(*) AS n FROM vocabulary_lessons l WHERE published = 1 AND " + HAS_WORDS + " GROUP BY jlpt_level").fetchall()
         vocab_done = database.execute(
             """SELECT l.jlpt_level, COUNT(*) AS n FROM vocabulary_lesson_progress p JOIN vocabulary_lessons l ON l.id = p.lesson_id
-            WHERE p.user_id = ? AND p.status = 'completed' AND l.published = 1 GROUP BY l.jlpt_level""",
+            WHERE p.user_id = ? AND p.status = 'completed' AND l.published = 1 AND """ + HAS_WORDS + """ GROUP BY l.jlpt_level""",
             (user_id,)).fetchall()
         learned_words = database.execute("""SELECT COUNT(*) FROM vocabulary_progress p JOIN vocabulary_items i ON i.id = p.vocabulary_item_id
             WHERE p.user_id = ? AND p.learned = 1 AND i.published = 1""", (user_id,)).fetchone()[0]
