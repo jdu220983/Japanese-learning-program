@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Language } from '../types/auth';
+import { fetchVisibleLevels } from '../levelAccess';
 import { JlptLevel } from '../types/lessons';
 import { VocabularyItem, VocabularyLesson, VocabularyStatus } from '../types/vocabulary';
 import { FlashcardSession } from './FlashcardsPage';
@@ -30,6 +31,8 @@ function statusLabel(status: VocabularyStatus, labels: Labels) {
 }
 
 export function VocabularyPage({ language }: VocabularyPageProps) {
+  const [visibleLevels, setVisibleLevels] = useState<string[]>(['n5']);
+  useEffect(() => { fetchVisibleLevels().then(setVisibleLevels); }, []);
   const labels = copy[language];
   const [lessons, setLessons] = useState<VocabularyLesson[]>([]);
   const [detail, setDetail] = useState<VocabularyLesson | null>(null);
@@ -128,7 +131,7 @@ export function VocabularyPage({ language }: VocabularyPageProps) {
     return <section className="vocabulary-page"><div className="lessons-heading"><div><p className="lessons-eyebrow">So‘zlar · JLPT {view.level.toUpperCase()}</p><h2>JLPT {view.level.toUpperCase()} — Yaponcha so‘zlar</h2><p>{view.level.toUpperCase()} darajasidagi yaponcha so‘zlarni bosqichma-bosqich o‘rganing.</p></div><button type="button" className="secondary-button" onClick={back}>← {labels.back}</button></div><div className="vocabulary-toolbar"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={labels.search} aria-label={labels.search} /><select value={status} onChange={(event) => setStatus(event.target.value as typeof status)} aria-label="Status filter"><option value="all">{labels.all}</option><option value="not_started">{labels.notStarted}</option><option value="in_progress">{labels.inProgress}</option><option value="completed">{labels.completed}</option></select><label className="review-toggle"><input type="checkbox" checked={reviewOnly} onChange={(event) => setReviewOnly(event.target.checked)} /> {labels.review}</label></div>{isLoading && <p className="lessons-state">Loading...</p>}{error && <p className="lessons-state error">{error}</p>}{!isLoading && !error && !visibleLessons.length && <p className="lessons-state">{labels.empty}</p>}<div className="vocabulary-lesson-list">{visibleLessons.map((lesson) => <article className="vocabulary-lesson-row" key={lesson.id}><div className="lesson-card-number">{String(lesson.lesson_number).padStart(2, '0')}</div><div className="lesson-card-body"><span className={`status-badge ${lesson.status}`}>{statusLabel(lesson.status, labels)}</span><h3>{lesson.title}</h3><p>{lesson.description}</p><small>{lesson.total_items} {labels.words} · {lesson.estimated_duration} {labels.minutes}</small></div><button type="button" className="secondary-button" onClick={() => openLesson(lesson.id)}>{lesson.status === 'not_started' ? labels.start : labels.continue}</button></article>)}</div></section>;
   }
 
-  return <section className="vocabulary-page"><div className="lessons-heading"><div><p className="lessons-eyebrow">VOCABULARY · SO‘ZLAR</p><h2>{labels.title}</h2><p>{labels.subtitle}</p></div></div>{isLoading && <p className="lessons-state">Loading...</p>}{error && <p className="lessons-state error">{error}</p>}<div className="vocabulary-level-grid">{levels.map((level) => <button type="button" className="jlpt-level-card" key={level} onClick={() => openLevel(level)}><span>JLPT {level.toUpperCase()}</span><strong>{levelSubtitles[language][level]}</strong><b>→</b></button>)}</div></section>;
+  return <section className="vocabulary-page"><div className="lessons-heading"><div><p className="lessons-eyebrow">VOCABULARY · SO‘ZLAR</p><h2>{labels.title}</h2><p>{labels.subtitle}</p></div></div>{isLoading && <p className="lessons-state">Loading...</p>}{error && <p className="lessons-state error">{error}</p>}<div className="vocabulary-level-grid">{levels.filter((level) => visibleLevels.includes(level)).map((level) => <button type="button" className="jlpt-level-card" key={level} onClick={() => openLevel(level)}><span>JLPT {level.toUpperCase()}</span><strong>{levelSubtitles[language][level]}</strong><b>→</b></button>)}</div></section>;
 }
 
 function VocabularyExercise({ items, labels }: { items: VocabularyItem[]; labels: Labels }) {

@@ -6,6 +6,7 @@ import { FlashcardDecks } from './FlashcardsPage';
 import { VocabularyBrowser } from './VocabularyBrowser';
 import { useState } from 'react';
 import { TestsPage } from './TestsPage';
+import { HomeStats } from './HomeStats';
 import { Language, ThemeMode, User, UserSettings } from '../types/auth';
 
 export type Section = 'home' | 'lessons' | 'vocabulary' | 'tests' | 'profile';
@@ -178,7 +179,9 @@ export function Dashboard({
           ))}
         </nav>
 
-        {activeSection === 'lessons' ? <LessonsPage language={language} /> : activeSection === 'vocabulary' ? <VocabularySection language={language} /> : activeSection === 'tests' ? <TestsPage language={language} /> : activeSection === 'profile' ? <ProfilePage user={user} language={language} theme={theme} onUserChange={onUserChange} onLanguageChange={onLanguageChange} onThemeChange={onThemeChange} onSettingsChange={onSettingsChange} onNavigate={onSectionChange} onLogout={onLogout} /> : <div className="promo-card" id="home-section">
+        {activeSection === 'lessons' ? <LessonsPage language={language} /> : activeSection === 'vocabulary' ? <VocabularySection language={language} /> : activeSection === 'tests' ? <TestsPage language={language} /> : activeSection === 'profile' ? <ProfilePage user={user} language={language} theme={theme} onUserChange={onUserChange} onLanguageChange={onLanguageChange} onThemeChange={onThemeChange} onSettingsChange={onSettingsChange} onNavigate={onSectionChange} onLogout={onLogout} /> : <>
+          <HomeStats language={language} settings={user.settings} onNavigate={onSectionChange} />
+          <div className="promo-card" id="home-section">
           <div className="promo-topbar">
             <div className="brand-mark small" aria-label="Japanese learning icon">にほんご</div>
           </div>
@@ -205,7 +208,8 @@ export function Dashboard({
               </button>
             </div>
           </div>
-        </div>}
+        </div>
+        </>}
       </div>
     </main>
   );

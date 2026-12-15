@@ -1,0 +1,66 @@
+.kana-page .kana-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 8px;
+}
+
+.kana-script-switch {
+  display: flex;
+  gap: 8px;
+}
+
+.kana-progress {
+  opacity: 0.75;
+  margin: 4px 0 16px;
+}
+
+.kana-rows {
+  display: grid;
+  gap: 14px;
+}
+
+.kana-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.kana-row-label {
+  font-weight: 700;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.kana-row-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.kana-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(127, 127, 127, 0.25);
+  background: rgba(127, 127, 127, 0.08);
+}
+
+.kana-cell strong {
+  font-size: 2rem;
+  line-height: 1.1;
+}
+
+.kana-cell small {
+  opacity: 0.7;
+}
+
+.kana-cell.is-learned {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.14);
+}

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from app.flashcards import QueueError, apply_rating, initial_order
-from conftest import new_client, register
+from conftest import new_client, open_all_levels, register
 from test_accounts import png
 
 CARDS = [f"c{i}" for i in range(1, 11)]
@@ -72,6 +72,7 @@ def learner(client):
     with new_client() as c:
         import secrets
         assert register(c, f"cards{secrets.token_hex(4)}@example.com").status_code == 201
+        open_all_levels(c)
         yield c
 
 

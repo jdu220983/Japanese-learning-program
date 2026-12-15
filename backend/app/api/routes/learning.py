@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.activity import log_event
 from app.core.security import require_admin
+from app.core.levels import in_levels, require_level, visible_levels
 from app.core.sessions import current_user_id
 from app.db import connection, db  # noqa: F401  (connection is re-exported for older imports)
 
@@ -100,11 +101,14 @@ def get_lessons(
     search: str | None = Query(default=None, max_length=100),
     user_id: str = Depends(current_user_id),
 ):
+    with db() as database:
+        shown = visible_levels(database, user_id)
+    require_level(shown, level)
     clauses = ["l.published = 1"]
     values: list[str] = [user_id]
-    if level:
-        clauses.append("l.jlpt_level = ?")
-        values.append(level.lower())
+    clause, params = in_levels("l.jlpt_level", [level.lower()] if level else shown)
+    clauses.append(clause)
+    values.extend(params)
     if category in {"grammar", "kanji"}:
         clauses.append("l.category = ?")
         values.append(category)
@@ -135,7 +139,8 @@ def get_lesson(lesson_id: str, user_id: str = Depends(current_user_id)):
             ON p.lesson_id = l.id AND p.user_id = ? WHERE l.id = ? AND l.published = 1""",
             (user_id, lesson_id),
         ).fetchone()
-    if row is None:
+        shown = visible_levels(database, user_id)
+    if row is None or row["jlpt_level"] not in shown:
         raise HTTPException(status_code=404, detail="Lesson not found")
     return as_lesson(row)
 
@@ -163,7 +168,7 @@ def update_progress(lesson_id: str, progress: ProgressUpdate, user_id: str = Dep
     now = now_iso()
     with db() as database:
         lesson = database.execute("SELECT * FROM lessons WHERE id = ? AND published = 1", (lesson_id,)).fetchone()
-        if lesson is None:
+        if lesson is None or lesson["jlpt_level"] not in visible_levels(database, user_id):
             raise HTTPException(status_code=404, detail="Lesson not found")
         previous = database.execute("SELECT status FROM lesson_progress WHERE user_id = ? AND lesson_id = ?",
                                     (user_id, lesson_id)).fetchone()
@@ -199,9 +204,12 @@ def get_vocabulary(
     # Item counts are computed in the same query (previously 2 extra queries per lesson).
     values: list[str] = [user_id, user_id]
     clauses = ["l.published = 1"]
-    if level:
-        clauses.append("l.jlpt_level = ?")
-        values.append(level.lower())
+    with db() as database:
+        shown = visible_levels(database, user_id)
+    require_level(shown, level)
+    clause, params = in_levels("l.jlpt_level", [level.lower()] if level else shown)
+    clauses.append(clause)
+    values.extend(params)
     if status in {"not_started", "in_progress", "completed"}:
         clauses.append("COALESCE(p.status, 'not_started') = ?")
         values.append(status)
@@ -232,7 +240,7 @@ def get_vocabulary_lesson(lesson_id: str, user_id: str = Depends(current_user_id
         lesson = database.execute("""SELECT l.*, COALESCE(p.status, 'not_started') AS status
             FROM vocabulary_lessons l LEFT JOIN vocabulary_lesson_progress p
             ON p.lesson_id = l.id AND p.user_id = ? WHERE l.id = ? AND l.published = 1""", (user_id, lesson_id)).fetchone()
-        if lesson is None:
+        if lesson is None or lesson["jlpt_level"] not in visible_levels(database, user_id):
             raise HTTPException(status_code=404, detail="Vocabulary lesson not found")
         items = database.execute("""SELECT i.*, COALESCE(p.learned, 0) AS learned
             FROM vocabulary_items i LEFT JOIN vocabulary_progress p
@@ -269,7 +277,7 @@ def update_vocabulary_lesson_progress(lesson_id: str, progress: VocabularyLesson
     now = now_iso()
     with db() as database:
         lesson = database.execute("SELECT * FROM vocabulary_lessons WHERE id = ? AND published = 1", (lesson_id,)).fetchone()
-        if lesson is None:
+        if lesson is None or lesson["jlpt_level"] not in visible_levels(database, user_id):
             raise HTTPException(status_code=404, detail="Vocabulary lesson not found")
         previous = database.execute("SELECT status FROM vocabulary_lesson_progress WHERE user_id = ? AND lesson_id = ?",
                                     (user_id, lesson_id)).fetchone()
@@ -290,7 +298,7 @@ def update_vocabulary_item_progress(item_id: str, progress: VocabularyItemProgre
     with db() as database:
         item = database.execute("""SELECT i.japanese, l.jlpt_level FROM vocabulary_items i
             JOIN vocabulary_lessons l ON l.id = i.lesson_id WHERE i.id = ? AND i.published = 1""", (item_id,)).fetchone()
-        if item is None:
+        if item is None or item["jlpt_level"] not in visible_levels(database, user_id):
             raise HTTPException(status_code=404, detail="Vocabulary item not found")
         previous = database.execute("SELECT learned FROM vocabulary_progress WHERE user_id = ? AND vocabulary_item_id = ?",
                                     (user_id, item_id)).fetchone()
@@ -320,6 +328,8 @@ def answers_summary(attempts) -> dict:
 def get_progress(user_id: str = Depends(current_user_id)):
     # Grouped queries replace ~35 separate COUNT queries; the response shape is unchanged.
     with db() as database:
+        shown = visible_levels(database, user_id)
+        level_sql, level_params = in_levels("l.jlpt_level", shown)
         lesson_totals = database.execute(
             "SELECT jlpt_level, category, COUNT(*) AS n FROM lessons WHERE published = 1 GROUP BY jlpt_level, category").fetchall()
         lesson_done = database.execute(
@@ -333,15 +343,17 @@ def get_progress(user_id: str = Depends(current_user_id)):
             """SELECT l.jlpt_level, COUNT(*) AS n FROM vocabulary_lesson_progress p JOIN vocabulary_lessons l ON l.id = p.lesson_id
             WHERE p.user_id = ? AND p.status = 'completed' AND l.published = 1 AND """ + HAS_WORDS + """ GROUP BY l.jlpt_level""",
             (user_id,)).fetchall()
-        learned_words = database.execute("""SELECT COUNT(*) FROM vocabulary_progress p JOIN vocabulary_items i ON i.id = p.vocabulary_item_id
-            WHERE p.user_id = ? AND p.learned = 1 AND i.published = 1""", (user_id,)).fetchone()[0]
-        total_words = database.execute("SELECT COUNT(*) FROM vocabulary_items WHERE published = 1").fetchone()[0]
-        activity = database.execute("""SELECT title, category, jlpt_level, status, updated_at FROM (
+        learned_words = database.execute(f"""SELECT COUNT(*) FROM vocabulary_progress p JOIN vocabulary_items i ON i.id = p.vocabulary_item_id
+            JOIN vocabulary_lessons l ON l.id = i.lesson_id
+            WHERE p.user_id = ? AND p.learned = 1 AND i.published = 1 AND {level_sql}""", (user_id, *level_params)).fetchone()[0]
+        total_words = database.execute(f"""SELECT COUNT(*) FROM vocabulary_items i JOIN vocabulary_lessons l ON l.id = i.lesson_id
+            WHERE i.published = 1 AND {level_sql}""", level_params).fetchone()[0]
+        activity = database.execute(f"""SELECT title, category, jlpt_level, status, updated_at FROM (
             SELECT l.title, l.category, l.jlpt_level, p.status, p.updated_at FROM lesson_progress p JOIN lessons l ON l.id = p.lesson_id WHERE p.user_id = ?
             UNION ALL
             SELECT l.title, 'vocabulary' AS category, l.jlpt_level, p.status, p.updated_at FROM vocabulary_lesson_progress p JOIN vocabulary_lessons l ON l.id = p.lesson_id WHERE p.user_id = ?
-        ) ORDER BY updated_at DESC LIMIT 8""", (user_id, user_id)).fetchall()
-        attempts = database.execute("SELECT correct, total, answers FROM test_attempts WHERE user_id = ?", (user_id,)).fetchall()
+        ) WHERE jlpt_level IN ({','.join('?' * len(shown))}) ORDER BY updated_at DESC LIMIT 8""", (user_id, user_id, *shown)).fetchall()
+        attempts = database.execute("SELECT correct, total, answers FROM test_attempts WHERE user_id = ? AND test_id IN (SELECT id FROM tests WHERE published = 1)", (user_id,)).fetchall()
         sessions = database.execute(
             "SELECT seconds FROM activity_log WHERE user_id = ? AND seconds > 0", (user_id,)).fetchall()
 
@@ -351,6 +363,9 @@ def get_progress(user_id: str = Depends(current_user_id)):
         totals[(row["jlpt_level"], "vocabulary")] = row["n"]
     for row in vocab_done:
         done[(row["jlpt_level"], "vocabulary")] = row["n"]
+    # locked levels do not count towards the learner's totals
+    totals = {key: value for key, value in totals.items() if key[0] in shown}
+    done = {key: value for key, value in done.items() if key[0] in shown}
 
     categories = {
         category: metric(sum(n for (_, c), n in totals.items() if c == category),
@@ -360,7 +375,7 @@ def get_progress(user_id: str = Depends(current_user_id)):
     levels = [
         {"level": level, **{category: metric(totals.get((level, category), 0), done.get((level, category), 0))
                             for category in ("grammar", "kanji", "vocabulary")}}
-        for level in LEVELS
+        for level in shown
     ]
     total_lessons = sum(item["total"] for item in categories.values())
     completed_lessons = sum(item["completed"] for item in categories.values())

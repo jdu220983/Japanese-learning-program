@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.routes.flashcards import LEVELS, image_urls, kanji_card, kanji_examples
 from app.api.routes.learning import escape_like
+from app.core.levels import in_levels, require_level, visible_levels
 from app.core.sessions import current_user_id
 from app.db import db
 
@@ -26,8 +27,11 @@ def list_textbooks(level: str | None = Query(default=None, max_length=4), user_i
     when an administrator marked it so; otherwise the real word count is shown."""
     level = level_param(level)
     with db() as database:
-        books = database.execute("""SELECT * FROM textbooks WHERE published = 1 AND (? IS NULL OR jlpt_level = ?)
-            ORDER BY position""", (level, level)).fetchall()
+        shown = visible_levels(database, user_id)
+        require_level(shown, level)
+        clause, params = in_levels("jlpt_level", [level] if level else shown)
+        books = database.execute(f"""SELECT * FROM textbooks WHERE published = 1 AND {clause}
+            ORDER BY position""", params).fetchall()
         lessons = database.execute("""SELECT l.id, l.textbook_id, l.lesson_number, l.title, l.description, l.complete, l.expected_count,
                 COALESCE(p.status, 'not_started') AS status,
                 (SELECT COUNT(*) FROM vocabulary_items i WHERE i.lesson_id = l.id AND i.published = 1) AS word_count,
@@ -51,6 +55,7 @@ def list_textbooks(level: str | None = Query(default=None, max_length=4), user_i
 @router.get("/kanji/levels")
 def kanji_levels(user_id: str = Depends(current_user_id)):
     with db() as database:
+        shown = visible_levels(database, user_id)
         rows = database.execute("""SELECT k.jlpt_level, COUNT(*) AS total, SUM(k.meaning_uz IS NOT NULL) AS uzbek,
                 SUM(k.uz_verified) AS verified, SUM(COALESCE(p.mastered, 0)) AS mastered
             FROM kanji k LEFT JOIN card_progress p ON p.card_type = 'kanji' AND p.card_id = k.id AND p.user_id = ?
@@ -59,7 +64,7 @@ def kanji_levels(user_id: str = Depends(current_user_id)):
     return [{"level": level, "total": stats[level]["total"] if level in stats else 0,
              "mastered": stats[level]["mastered"] if level in stats else 0,
              "uzbek": stats[level]["uzbek"] if level in stats else 0,
-             "verified": stats[level]["verified"] if level in stats else 0} for level in LEVELS]
+             "verified": stats[level]["verified"] if level in stats else 0} for level in shown]
 
 
 def _katakana(text: str) -> str:
@@ -70,7 +75,13 @@ def _katakana(text: str) -> str:
 def list_kanji(level: str = Query(max_length=4), search: str | None = Query(default=None, max_length=50),
                user_id: str = Depends(current_user_id)):
     level = level_param(level)
-    clauses, values = ["k.published = 1", "k.jlpt_level = ?"], [user_id, level]
+    with db() as database:
+        shown = visible_levels(database, user_id)
+    require_level(shown, level)
+    clauses, values = ["k.published = 1"], [user_id]
+    clause, params = in_levels("k.jlpt_level", [level] if level else shown)
+    clauses.append(clause)
+    values.extend(params)
     if search and search.strip():
         term = search.strip()
         pattern, kata = f"%{escape_like(term)}%", f"%{escape_like(_katakana(term))}%"
@@ -91,7 +102,7 @@ def list_kanji(level: str = Query(max_length=4), search: str | None = Query(defa
 def get_kanji(kanji_id: str, user_id: str = Depends(current_user_id)):
     with db() as database:
         row = database.execute("SELECT * FROM kanji WHERE id = ? AND published = 1", (kanji_id,)).fetchone()
-        if row is None:
+        if row is None or row["jlpt_level"] not in visible_levels(database, user_id):
             raise HTTPException(status_code=404, detail="Kanji not found")
         card = kanji_card(row, kanji_examples(database, [row["id"]]).get(row["id"], []), image_urls(database, "kanji").get(row["id"]))
         progress = database.execute("SELECT * FROM card_progress WHERE user_id = ? AND card_type = 'kanji' AND card_id = ?",

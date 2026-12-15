@@ -10,12 +10,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.activity import log_event
+from app.core.levels import in_levels, require_level, visible_levels
 from app.core.sessions import current_user_id
 from app.db import db
 from app.flashcards import QueueError, apply_rating, initial_order
 
 router = APIRouter(prefix="/api/v1/flashcards", tags=["flashcards"])
-DeckType = Literal["vocabulary", "kanji"]
+DeckType = Literal["vocabulary", "kanji", "kana"]
+KANA_SCRIPTS = ("hiragana", "katakana")
 
 
 def now_iso() -> str:
@@ -40,6 +42,13 @@ def load_deck(database: sqlite3.Connection, deck_type: str, deck_id: str) -> tup
             "meaning": row["meaning"], "usage": row["usage"], "example": row["example"], "example_reading": row["example_reading"],
             "example_romaji": row["example_romaji"], "example_translation": row["example_translation"], "image_url": images.get(row["id"]),
         } for row in rows]
+    elif deck_type == "kana":
+        # Kana decks are the two charts (not tied to a JLPT level): deck_id is "hiragana" or "katakana".
+        if deck_id not in KANA_SCRIPTS:
+            raise HTTPException(status_code=404, detail="Deck not found")
+        lesson = {"id": deck_id, "jlpt_level": "kana", "title": f"{deck_id.capitalize()} · Kana", "lesson_number": 0, "textbook": None}
+        rows = database.execute("SELECT * FROM kana_items WHERE script = ? AND published = 1 ORDER BY position", (deck_id,)).fetchall()
+        cards = [kana_card(row) for row in rows]
     else:
         # Kanji decks are whole JLPT levels: deck_id is "n5" ... "n1".
         if deck_id not in LEVELS:
@@ -76,6 +85,15 @@ def kanji_card(row: sqlite3.Row, examples: list[dict], image_url: str | None) ->
         "uz_verified": bool(row["uz_verified"]), "onyomi": row["onyomi"], "kunyomi": row["kunyomi"],
         "stroke_count": row["stroke_count"], "examples": examples, "example": "", "example_reading": "",
         "example_romaji": None, "example_translation": "", "image_url": image_url,
+    }
+
+
+def kana_card(row: sqlite3.Row) -> dict:
+    """A kana card: the character on the front, its romaji reading on the back."""
+    return {
+        "id": row["id"], "type": "kana", "front": row["character"], "reading": None, "romaji": None,
+        "meaning": row["romaji"], "meaning_lang": "en", "examples": [], "example": "", "example_reading": "",
+        "example_romaji": None, "example_translation": "", "image_url": None,
     }
 
 
@@ -123,6 +141,8 @@ def session_state(database: sqlite3.Connection, session: sqlite3.Row, user_id: s
 @router.get("/decks")
 def list_decks(level: str | None = Query(default=None, max_length=4), user_id: str = Depends(current_user_id)):
     with db() as database:
+        shown = visible_levels(database, user_id)
+        require_level(shown, level)
         vocab = database.execute("""SELECT l.id, l.jlpt_level, l.title, l.lesson_number, l.complete, t.id AS textbook_id,
                 t.title AS textbook, COUNT(i.id) AS total
             FROM vocabulary_lessons l JOIN textbooks t ON t.id = l.textbook_id AND t.published = 1
@@ -131,18 +151,25 @@ def list_decks(level: str | None = Query(default=None, max_length=4), user_id: s
         kanji = database.execute("""SELECT jlpt_level AS id, jlpt_level, 'JLPT ' || UPPER(jlpt_level) || ' Kanji' AS title, 0 AS lesson_number,
                 1 AS complete, NULL AS textbook_id, NULL AS textbook, COUNT(*) AS total
             FROM kanji WHERE published = 1 GROUP BY jlpt_level""").fetchall()
+        kana = database.execute("""SELECT script AS id, 'kana' AS jlpt_level, UPPER(SUBSTR(script, 1, 1)) || SUBSTR(script, 2) AS title, 0 AS lesson_number,
+                1 AS complete, NULL AS textbook_id, NULL AS textbook, COUNT(*) AS total
+            FROM kana_items WHERE published = 1 GROUP BY script""").fetchall()
         mastered = Counter()
-        for row in database.execute("""SELECT p.card_type, COALESCE(i.lesson_id, k.jlpt_level) AS deck FROM card_progress p
+        for row in database.execute("""SELECT p.card_type, COALESCE(i.lesson_id, k.jlpt_level, n.script) AS deck FROM card_progress p
             LEFT JOIN vocabulary_items i ON p.card_type = 'vocabulary' AND i.id = p.card_id
             LEFT JOIN kanji k ON p.card_type = 'kanji' AND k.id = p.card_id
+            LEFT JOIN kana_items n ON p.card_type = 'kana' AND n.id = p.card_id
             WHERE p.user_id = ? AND p.mastered = 1""", (user_id,)):
             mastered[(row["card_type"], row["deck"])] += 1
         open_sessions = {(row["deck_type"], row["deck_id"]): row for row in database.execute(
             "SELECT * FROM flashcard_sessions WHERE user_id = ? AND status != 'completed'", (user_id,))}
     decks = []
-    for deck_type, rows in (("vocabulary", vocab), ("kanji", kanji)):
+    for deck_type, rows in (("vocabulary", vocab), ("kanji", kanji), ("kana", kana)):
         for row in rows:
-            if level and row["jlpt_level"] != level.lower():
+            if deck_type == "kana":
+                if level:  # kana decks belong to no JLPT level: shown only in the unfiltered list
+                    continue
+            elif row["jlpt_level"] not in shown or (level and row["jlpt_level"] != level.lower()):
                 continue
             session = open_sessions.get((deck_type, row["id"]))
             decks.append({
@@ -171,6 +198,8 @@ def start_session(body: StartRequest, user_id: str = Depends(current_user_id)):
         # StrictMode, two tabs) must end up in the same run, not in an error.
         database.execute("BEGIN IMMEDIATE")
         lesson, cards = load_deck(database, body.deck_type, body.deck_id)
+        if body.deck_type != "kana" and lesson["jlpt_level"] not in visible_levels(database, user_id):
+            raise HTTPException(status_code=404, detail="Deck not found")
         existing = database.execute("""SELECT * FROM flashcard_sessions WHERE user_id = ? AND deck_type = ? AND deck_id = ?
             AND status != 'completed'""", (user_id, body.deck_type, body.deck_id)).fetchone()
         if existing and not body.restart:

@@ -1,4 +1,4 @@
-export type LessonCategory = 'grammar' | 'kanji';
+export type LessonCategory = 'grammar' | 'kanji' | 'kana';
 export type LessonStatus = 'not_started' | 'in_progress' | 'completed';
 export type JlptLevel = 'n5' | 'n4' | 'n3' | 'n2' | 'n1';
 

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.activity import local_day, streak, today
 from app.api.routes.auth import USERNAME_RE, error, normalize_email, public_user, validate_password
 from app.core.security import LoginThrottle, hash_password
+from app.core.levels import level_index, unlocked_index, visible_levels
 from app.core.sessions import current_user, issue_session, revoke_all_sessions
 from app.db import db
 
@@ -55,6 +56,13 @@ class ProfileUpdate(BaseModel):
     display_name: str | None = Field(default=None, max_length=80)
     study_level: str | None = Field(default=None, max_length=40)
 
+    @field_validator("study_level")
+    @classmethod
+    def _study_level(cls, value: str | None) -> str | None:
+        if value is not None and level_index(value) is None:
+            raise ValueError("Level must be one of n5, n4, n3, n2, n1")
+        return value.lower() if value is not None else None
+
     @field_validator("username")
     @classmethod
     def _username(cls, value: str | None) -> str | None:
@@ -77,6 +85,9 @@ class ProfileUpdate(BaseModel):
 def update_profile(body: ProfileUpdate, user: sqlite3.Row = Depends(current_user)):
     values = body.model_dump(exclude_none=True)
     with db() as database:
+        if "study_level" in values:
+            if level_index(values["study_level"]) > unlocked_index(database, user["id"]):
+                raise error(403, "level_locked", "Pass the test of the current level to open the next one")
         if values:
             assignments = ", ".join(f"{column} = ?" for column in values)  # columns come from the model above
             try:
@@ -313,6 +324,7 @@ def get_stats(user: sqlite3.Row = Depends(current_user)):
     with db() as database:
         settings = database.execute("SELECT * FROM user_settings WHERE user_id = ?", (user["id"],)).fetchone()
         offset = settings["timezone_offset_minutes"] if settings else 0
+        shown = visible_levels(database, user["id"])
         lesson_rows = database.execute("""SELECT l.jlpt_level, l.category, COUNT(*) AS total,
             SUM(CASE WHEN p.status = 'completed' THEN 1 ELSE 0 END) AS done
             FROM lessons l LEFT JOIN lesson_progress p ON p.lesson_id = l.id AND p.user_id = ?
@@ -332,7 +344,7 @@ def get_stats(user: sqlite3.Row = Depends(current_user)):
         cards_reviewed = database.execute("SELECT jlpt_level, COUNT(*) AS n FROM flashcard_reviews WHERE user_id = ? GROUP BY jlpt_level",
                                           (uid,)).fetchall()
         test_rows = database.execute("""SELECT jlpt_level, test_id, correct, total, seconds FROM test_attempts
-            WHERE user_id = ?""", (uid,)).fetchall()
+            WHERE user_id = ? AND test_id IN (SELECT id FROM tests WHERE published = 1)""", (uid,)).fetchall()
         events = database.execute("""SELECT kind, jlpt_level, category, title, seconds, created_at FROM activity_log
             WHERE user_id = ? ORDER BY created_at DESC""", (uid,)).fetchall()
 
@@ -364,7 +376,7 @@ def get_stats(user: sqlite3.Row = Depends(current_user)):
         seconds_by_level[event["jlpt_level"]] += event["seconds"]
 
     levels = []
-    for level in LEVELS:
+    for level in shown:
         lesson = lessons[level]
         done_lessons = sum(v[0] for v in lesson.values())
         total_lessons = sum(v[1] for v in lesson.values())

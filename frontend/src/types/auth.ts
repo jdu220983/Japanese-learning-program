@@ -26,6 +26,8 @@ export type User = {
   username: string;
   display_name: string;
   study_level: string;
+  unlocked_level: string;
+  visible_levels: string[];
   created_at: string;
   avatar_url: string | null;
   settings: UserSettings;
