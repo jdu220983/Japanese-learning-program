@@ -39,7 +39,8 @@ def test_search_wildcards_are_literal(client):
 def test_sql_injection_payloads_are_harmless(client):
     for payload in ["' OR 1=1 --", "\"; DROP TABLE lessons; --", "n5' UNION SELECT * FROM lessons --"]:
         assert client.get("/api/v1/lessons", params={"search": payload}).json() == []
-        assert client.get("/api/v1/lessons", params={"level": payload[:10]}).json() == []
+        response = client.get("/api/v1/lessons", params={"level": payload[:10]})
+        assert response.status_code == 403 and response.json()["detail"]["code"] == "level_locked"  # not a level at all
         assert client.get(f"/api/v1/lessons/{payload}").status_code == 404
     assert len(client.get("/api/v1/lessons").json()) == 23  # table intact
 
@@ -175,7 +176,7 @@ def test_expired_admin_token_is_rejected(client):
 
 
 def test_non_admin_role_is_forbidden(client):
-    token = jwt.encode({"sub": ADMIN_USERNAME, "role": "student", "aud": "japanese-learning-admin",
+    token = jwt.encode({"sub": ADMIN_USERNAME, "role": "student", "aud": "japanese-learning-admin", "jti": "test",
                         "exp": int(time.time()) + 600}, os.environ["ADMIN_JWT_SECRET"], algorithm="HS256")
     assert client.get("/api/v1/admin/summary", headers={"Authorization": f"Bearer {token}"}).status_code == 403
 

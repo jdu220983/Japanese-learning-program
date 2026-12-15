@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Language } from '../types/auth';
+import { fetchVisibleLevels } from '../levelAccess';
 import { JlptLevel, Lesson, LessonCategory } from '../types/lessons';
 import { KanjiPage } from './KanjiPage';
+import { KanaPage } from './KanaPage';
 
 type LessonsPageProps = { language: Language };
 type View = { category: LessonCategory | null; level: JlptLevel | null; lessonId: string | null };
@@ -15,6 +17,9 @@ type Labels = {
   kanjiSubtitle: string;
   grammarAction: string;
   kanjiAction: string;
+  kana: string;
+  kanaSubtitle: string;
+  kanaAction: string;
   back: string;
   search: string;
   lesson: string;
@@ -35,10 +40,10 @@ const levels: JlptLevel[] = ['n5', 'n4', 'n3', 'n2', 'n1'];
 const apiUrl = '/api/v1/lessons';
 
 const copy: Record<Language, Labels> = {
-  ru: { title: 'Уроки', subtitle: 'Изучайте японский шаг за шагом', grammar: 'Грамматика (文法)', kanji: 'Кандзи (漢字)', grammarSubtitle: 'Изучайте японскую грамматику шаг за шагом.', kanjiSubtitle: 'Изучайте японские кандзи шаг за шагом.', grammarAction: 'Изучать грамматику', kanjiAction: 'Изучать кандзи', back: 'Назад', search: 'Поиск уроков', lesson: 'Урок', minutes: 'мин', start: 'Начать', continue: 'Продолжить', completed: 'Завершено', inProgress: 'В процессе', notStarted: 'Не начато', previous: 'Предыдущий урок', next: 'Следующий урок', mark: 'Отметить завершённым', error: 'Не удалось загрузить уроки.', empty: 'Уроки не найдены' },
-  uz: { title: 'Darslar', subtitle: 'Yapon tilini bosqichma-bosqich o‘rganing', grammar: 'Grammatika (文法)', kanji: 'Kanji (漢字)', grammarSubtitle: 'Yapon grammatikasini bosqichma-bosqich o‘rganing.', kanjiSubtitle: 'Yapon kanjilarini bosqichma-bosqich o‘rganing.', grammarAction: 'Grammatikani o‘rganish', kanjiAction: 'Kanjini o‘rganish', back: 'Orqaga', search: 'Darslarni qidirish', lesson: 'Dars', minutes: 'daq', start: 'Boshlash', continue: 'Davom etish', completed: 'Tugallangan', inProgress: 'Jarayonda', notStarted: 'Boshlanmagan', previous: 'Oldingi dars', next: 'Keyingi dars', mark: 'Tugallangan deb belgilash', error: 'Darslarni yuklab bo‘lmadi.', empty: 'Darslar topilmadi' },
-  en: { title: 'Lessons', subtitle: 'Learn Japanese step by step', grammar: 'Grammar (文法)', kanji: 'Kanji (漢字)', grammarSubtitle: 'Learn Japanese grammar step by step.', kanjiSubtitle: 'Learn Japanese kanji step by step.', grammarAction: 'Learn grammar', kanjiAction: 'Learn kanji', back: 'Back', search: 'Search lessons', lesson: 'Lesson', minutes: 'min', start: 'Start', continue: 'Continue', completed: 'Completed', inProgress: 'In progress', notStarted: 'Not started', previous: 'Previous lesson', next: 'Next lesson', mark: 'Mark as completed', error: 'Could not load lessons.', empty: 'No lessons found' },
-  ja: { title: 'レッスン', subtitle: '一歩ずつ日本語を学びましょう', grammar: '文法 (Grammar)', kanji: '漢字 (Kanji)', grammarSubtitle: '日本語の文法を一歩ずつ学びましょう。', kanjiSubtitle: '日本語の漢字を一歩ずつ学びましょう。', grammarAction: '文法を学ぶ', kanjiAction: '漢字を学ぶ', back: '戻る', search: 'レッスンを検索', lesson: 'レッスン', minutes: '分', start: '開始', continue: '続ける', completed: '完了', inProgress: '進行中', notStarted: '未開始', previous: '前のレッスン', next: '次のレッスン', mark: '完了としてマーク', error: 'レッスンを読み込めませんでした。', empty: 'レッスンが見つかりません' },
+  ru: { kana: 'Алфавит (仮名)', kanaSubtitle: 'Хирагана и катакана: каждый знак и его чтение.', kanaAction: 'Учить алфавит', title: 'Уроки', subtitle: 'Изучайте японский шаг за шагом', grammar: 'Грамматика (文法)', kanji: 'Кандзи (漢字)', grammarSubtitle: 'Изучайте японскую грамматику шаг за шагом.', kanjiSubtitle: 'Изучайте японские кандзи шаг за шагом.', grammarAction: 'Изучать грамматику', kanjiAction: 'Изучать кандзи', back: 'Назад', search: 'Поиск уроков', lesson: 'Урок', minutes: 'мин', start: 'Начать', continue: 'Продолжить', completed: 'Завершено', inProgress: 'В процессе', notStarted: 'Не начато', previous: 'Предыдущий урок', next: 'Следующий урок', mark: 'Отметить завершённым', error: 'Не удалось загрузить уроки.', empty: 'Уроки не найдены' },
+  uz: { kana: 'Alifbo (仮名)', kanaSubtitle: 'Hiragana va katakana: har bir belgi va uning o‘qilishi.', kanaAction: 'Alifboni o‘rganish', title: 'Darslar', subtitle: 'Yapon tilini bosqichma-bosqich o‘rganing', grammar: 'Grammatika (文法)', kanji: 'Kanji (漢字)', grammarSubtitle: 'Yapon grammatikasini bosqichma-bosqich o‘rganing.', kanjiSubtitle: 'Yapon kanjilarini bosqichma-bosqich o‘rganing.', grammarAction: 'Grammatikani o‘rganish', kanjiAction: 'Kanjini o‘rganish', back: 'Orqaga', search: 'Darslarni qidirish', lesson: 'Dars', minutes: 'daq', start: 'Boshlash', continue: 'Davom etish', completed: 'Tugallangan', inProgress: 'Jarayonda', notStarted: 'Boshlanmagan', previous: 'Oldingi dars', next: 'Keyingi dars', mark: 'Tugallangan deb belgilash', error: 'Darslarni yuklab bo‘lmadi.', empty: 'Darslar topilmadi' },
+  en: { kana: 'Alphabet (仮名)', kanaSubtitle: 'Hiragana and katakana: every character and its reading.', kanaAction: 'Learn the alphabet', title: 'Lessons', subtitle: 'Learn Japanese step by step', grammar: 'Grammar (文法)', kanji: 'Kanji (漢字)', grammarSubtitle: 'Learn Japanese grammar step by step.', kanjiSubtitle: 'Learn Japanese kanji step by step.', grammarAction: 'Learn grammar', kanjiAction: 'Learn kanji', back: 'Back', search: 'Search lessons', lesson: 'Lesson', minutes: 'min', start: 'Start', continue: 'Continue', completed: 'Completed', inProgress: 'In progress', notStarted: 'Not started', previous: 'Previous lesson', next: 'Next lesson', mark: 'Mark as completed', error: 'Could not load lessons.', empty: 'No lessons found' },
+  ja: { kana: '仮名 (Kana)', kanaSubtitle: 'ひらがなとカタカナ：一つずつの文字と読み方。', kanaAction: '五十音を学ぶ', title: 'レッスン', subtitle: '一歩ずつ日本語を学びましょう', grammar: '文法 (Grammar)', kanji: '漢字 (Kanji)', grammarSubtitle: '日本語の文法を一歩ずつ学びましょう。', kanjiSubtitle: '日本語の漢字を一歩ずつ学びましょう。', grammarAction: '文法を学ぶ', kanjiAction: '漢字を学ぶ', back: '戻る', search: 'レッスンを検索', lesson: 'レッスン', minutes: '分', start: '開始', continue: '続ける', completed: '完了', inProgress: '進行中', notStarted: '未開始', previous: '前のレッスン', next: '次のレッスン', mark: '完了としてマーク', error: 'レッスンを読み込めませんでした。', empty: 'レッスンが見つかりません' },
 };
 
 function levelLabel(level: JlptLevel) {
@@ -52,6 +57,8 @@ function statusLabel(status: Lesson['status'], labels: Labels) {
 }
 
 export function LessonsPage({ language }: LessonsPageProps) {
+  const [visibleLevels, setVisibleLevels] = useState<string[]>(['n5']);
+  useEffect(() => { fetchVisibleLevels().then(setVisibleLevels); }, []);
   const labels = copy[language];
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [view, setView] = useState<View>({ category: null, level: null, lessonId: null });
@@ -97,6 +104,11 @@ export function LessonsPage({ language }: LessonsPageProps) {
     }
     setLessons((current) => current.map((item) => item.id === lesson.id ? { ...item, status } : item));
   };
+
+  // Kana (hiragana, katakana) is one alphabet page; it is not tied to a JLPT level.
+  if (view.category === 'kana') {
+    return <KanaPage language={language} onBack={() => setView({ category: null, level: null, lessonId: null })} />;
+  }
 
   // Kanji are organised by JLPT level only (no lessons): they have their own page.
   if (view.category === 'kanji') {
@@ -153,10 +165,10 @@ export function LessonsPage({ language }: LessonsPageProps) {
   }
 
   if (view.category) {
-    return <section className="lessons-page"><div className="lessons-heading"><div><p className="lessons-eyebrow">{view.category === 'grammar' ? labels.grammar : labels.kanji}</p><h2>{view.category === 'grammar' ? labels.grammarSubtitle : labels.kanjiSubtitle}</h2></div><button type="button" className="secondary-button" onClick={goBack}>← {labels.back}</button></div><div className="jlpt-level-grid">{levels.map((level) => <button type="button" className="jlpt-level-card" key={level} onClick={() => openLevel(level)}><span>{levelLabel(level)}</span><strong>{view.category === 'grammar' ? labels.grammar : labels.kanji}</strong><b>→</b></button>)}</div></section>;
+    return <section className="lessons-page"><div className="lessons-heading"><div><p className="lessons-eyebrow">{view.category === 'grammar' ? labels.grammar : labels.kanji}</p><h2>{view.category === 'grammar' ? labels.grammarSubtitle : labels.kanjiSubtitle}</h2></div><button type="button" className="secondary-button" onClick={goBack}>← {labels.back}</button></div><div className="jlpt-level-grid">{levels.filter((level) => visibleLevels.includes(level)).map((level) => <button type="button" className="jlpt-level-card" key={level} onClick={() => openLevel(level)}><span>{levelLabel(level)}</span><strong>{view.category === 'grammar' ? labels.grammar : labels.kanji}</strong><b>→</b></button>)}</div></section>;
   }
 
-  return <section className="lessons-page"><div className="lessons-heading"><div><p className="lessons-eyebrow">JLPT CURRICULUM</p><h2>{labels.title}</h2><p>{labels.subtitle}</p></div></div><div className="learning-track-grid"><article className="learning-track-card grammar-track"><div className="track-icon">文</div><div><h3>{labels.grammar}</h3><p>{labels.grammarSubtitle}</p></div><button type="button" className="primary-button compact" onClick={() => openCategory('grammar')}>{labels.grammarAction}</button></article><article className="learning-track-card kanji-track"><div className="track-icon">漢</div><div><h3>{labels.kanji}</h3><p>{labels.kanjiSubtitle}</p></div><button type="button" className="primary-button compact" onClick={() => openCategory('kanji')}>{labels.kanjiAction}</button></article></div></section>;
+  return <section className="lessons-page"><div className="lessons-heading"><div><p className="lessons-eyebrow">JLPT CURRICULUM</p><h2>{labels.title}</h2><p>{labels.subtitle}</p></div></div><div className="learning-track-grid"><article className="learning-track-card grammar-track"><div className="track-icon">文</div><div><h3>{labels.grammar}</h3><p>{labels.grammarSubtitle}</p></div><button type="button" className="primary-button compact" onClick={() => openCategory('grammar')}>{labels.grammarAction}</button></article><article className="learning-track-card kanji-track"><div className="track-icon">漢</div><div><h3>{labels.kanji}</h3><p>{labels.kanjiSubtitle}</p></div><button type="button" className="primary-button compact" onClick={() => openCategory('kanji')}>{labels.kanjiAction}</button></article><article className="learning-track-card kana-track"><div className="track-icon">あ</div><div><h3>{labels.kana}</h3><p>{labels.kanaSubtitle}</p></div><button type="button" className="primary-button compact" onClick={() => openCategory('kana')}>{labels.kanaAction}</button></article></div></section>;
 }
 
 function LessonExercises({ exercises }: { exercises: NonNullable<Lesson['content']['exercises']> }) {

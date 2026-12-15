@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.activity import log_event
+from app.core.levels import in_levels, require_level, visible_levels
 from app.core.sessions import current_user_id
 from app.db import db
 
@@ -30,7 +31,10 @@ class AttemptRequest(BaseModel):
 @router.get("")
 def list_tests(user_id: str = Depends(current_user_id)):
     with db() as database:
-        rows = database.execute("SELECT * FROM tests WHERE published = 1 ORDER BY jlpt_level DESC, id").fetchall()
+        shown = visible_levels(database, user_id)
+        clause, params = in_levels("jlpt_level", shown)
+        rows = database.execute(f"SELECT * FROM tests WHERE published = 1 AND {clause} ORDER BY jlpt_level DESC, id",
+                                params).fetchall()
         best = {r["test_id"]: r for r in database.execute(
             """SELECT test_id, MAX(CAST(correct AS REAL) / total) AS ratio, COUNT(*) AS attempts
             FROM test_attempts WHERE user_id = ? AND total > 0 GROUP BY test_id""", (user_id,)).fetchall()}
@@ -49,7 +53,8 @@ def list_tests(user_id: str = Depends(current_user_id)):
 def get_test(test_id: str, user_id: str = Depends(current_user_id)):
     with db() as database:
         row = database.execute("SELECT * FROM tests WHERE id = ? AND published = 1", (test_id,)).fetchone()
-    if row is None:
+        shown = visible_levels(database, user_id)
+    if row is None or row["jlpt_level"] not in shown:
         raise HTTPException(status_code=404, detail="Test not found")
     return public_test(row)  # correct answers are never sent before submitting
 
@@ -58,7 +63,7 @@ def get_test(test_id: str, user_id: str = Depends(current_user_id)):
 def submit_attempt(test_id: str, body: AttemptRequest, user_id: str = Depends(current_user_id)):
     with db() as database:
         row = database.execute("SELECT * FROM tests WHERE id = ? AND published = 1", (test_id,)).fetchone()
-        if row is None:
+        if row is None or row["jlpt_level"] not in visible_levels(database, user_id):
             raise HTTPException(status_code=404, detail="Test not found")
         questions = json.loads(row["questions"])
         if len(body.answers) != len(questions):

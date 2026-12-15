@@ -1,4 +1,4 @@
-export type DeckType = 'vocabulary' | 'kanji';
+export type DeckType = 'vocabulary' | 'kanji' | 'kana';
 export type Rating = 'easy' | 'hard' | 'again';
 
 export type FlashCard = {

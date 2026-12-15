@@ -4,6 +4,7 @@ from __future__ import annotations
 import hmac
 import logging
 import os
+import secrets
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -186,20 +187,58 @@ def authenticate_admin(username: str, password: str, request: Request) -> dict:
     login_throttle.success(key, "admin")
     now = datetime.now(timezone.utc)
     expires = now + timedelta(hours=admin_token_hours())
-    token = jwt.encode({"sub": config.username, "role": "admin", "aud": TOKEN_AUDIENCE, "iat": now, "exp": expires},
+    token = jwt.encode({"sub": config.username, "role": "admin", "aud": TOKEN_AUDIENCE, "iat": now, "exp": expires,
+                        "jti": secrets.token_urlsafe(16)},
                        config.secret, algorithm=TOKEN_ALGORITHM)
     return {"access_token": token, "token_type": "bearer", "expires_at": expires.isoformat()}
 
 
-async def require_admin(authorization: str | None = Header(default=None)) -> None:
+class RevokedTokens:
+    """Ids (jti) of administrator tokens that were signed out before they expired.
+
+    Kept in memory until the token's own expiry, so the set stays small. Like the
+    login throttle it is per process: with several workers, use a shared store.
+    """
+
+    def __init__(self) -> None:
+        self._until: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def revoke(self, jti: str, expires_at: float) -> None:
+        now = time.time()
+        with self._lock:
+            self._until = {key: until for key, until in self._until.items() if until > now}
+            self._until[jti] = expires_at
+
+    def is_revoked(self, jti: str) -> bool:
+        with self._lock:
+            until = self._until.get(jti)
+        return until is not None and until > time.time()
+
+    def reset(self) -> None:
+        with self._lock:
+            self._until.clear()
+
+
+revoked_admin_tokens = RevokedTokens()
+
+
+def revoke_admin_token(payload: dict) -> None:
+    revoked_admin_tokens.revoke(str(payload["jti"]), float(payload["exp"]))
+
+
+async def require_admin(authorization: str | None = Header(default=None)) -> dict:
     config = _admin_config()
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Administrator login required")
     try:
         payload = jwt.decode(authorization.removeprefix("Bearer "), config.secret,
                              algorithms=[TOKEN_ALGORITHM], audience=TOKEN_AUDIENCE,
-                             options={"require": ["exp", "sub", "role"]})
+                             options={"require": ["exp", "sub", "role", "jti"]})
     except jwt.PyJWTError as error:
         raise HTTPException(status_code=401, detail="Invalid or expired administrator session") from error
     if payload.get("role") != "admin" or payload.get("sub") != config.username:
         raise HTTPException(status_code=403, detail="Administrator authorization required")
+    if revoked_admin_tokens.is_revoked(str(payload["jti"])):
+        raise HTTPException(status_code=401, detail="Administrator session has ended")
+    return payload

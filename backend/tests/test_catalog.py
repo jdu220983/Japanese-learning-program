@@ -165,7 +165,7 @@ def test_migration_4_keeps_data_and_merges_kanji_progress(tmp_path):
             VALUES ('7', 'kanji', 'n5-kanji-4', 'n5', 4, '["n5-kanji-4-3"]', 'active', 'x', 'x');
     """)
     database.commit()
-    assert migrate(database) == [4]
+    assert migrate(database) == [4, 5]
     assert database.execute("SELECT textbook_id, lesson_number, title FROM vocabulary_lessons WHERE id = 'n5-vocab-1'").fetchone()[:] == ("topics-n5", 1, "Greetings")
     assert database.execute("SELECT COUNT(*) FROM vocabulary_items").fetchone()[0] == 1
     assert database.execute("SELECT * FROM vocabulary_progress").fetchall()[0][:] == ("7", "w1", 1, "2026-01-01")

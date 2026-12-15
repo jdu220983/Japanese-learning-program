@@ -56,6 +56,7 @@ function formatTime(seconds: number) {
 // ---------- deck list ----------
 
 function deckTitle(deck: Pick<Deck, 'deck_type' | 'jlpt_level' | 'title'> & { textbook?: string | null; lesson_number?: number }, language: Language) {
+  if (deck.deck_type === 'kana') return `${deck.title} · ${language === 'ja' ? '仮名' : 'Kana'}`;
   if (deck.deck_type === 'kanji') return `JLPT ${deck.jlpt_level.toUpperCase()} · ${language === 'ja' ? '漢字' : 'Kanji'}`;
   if (deck.textbook && deck.textbook !== 'Mavzular' && /^Lesson \d+$/.test(deck.title)) {
     const lesson = language === 'uz' ? `${deck.lesson_number}-dars` : language === 'ru' ? `урок ${deck.lesson_number}` : language === 'ja' ? `第${deck.lesson_number}課` : `lesson ${deck.lesson_number}`;
@@ -99,8 +100,8 @@ export function FlashcardDecks({ language, initialLevel }: { language: Language;
           return (
             <article key={`${deck.deck_type}-${deck.deck_id}`} className="deck-card">
               <div className="deck-card-top">
-                <span className="jlpt-badge">JLPT {deck.jlpt_level.toUpperCase()}</span>
-                <span className={`deck-type deck-type--${deck.deck_type}`}>{deck.deck_type === 'kanji' ? `漢字 · ${labels.kanji}` : `単語 · ${labels.words}`}</span>
+                <span className="jlpt-badge">{deck.deck_type === 'kana' ? '仮名' : `JLPT ${deck.jlpt_level.toUpperCase()}`}</span>
+                <span className={`deck-type deck-type--${deck.deck_type}`}>{deck.deck_type === 'kanji' ? `漢字 · ${labels.kanji}` : deck.deck_type === 'kana' ? '仮名 · Kana' : `単語 · ${labels.words}`}</span>
               </div>
               <h3>{deckTitle(deck, language)}</h3>
               <p>{deck.total} {labels.cards} · {deck.mastered} {labels.mastered}</p>
@@ -191,7 +192,7 @@ export function FlashcardSession({ language, deckType, deckId, restart = false, 
     <header className="flash-header">
       <button type="button" className="lessons-back-button" onClick={() => void pause()}>⏸ {session.status === 'completed' ? labels.back : labels.pause}</button>
       <div className="flash-title">
-        <p className="lessons-eyebrow">JLPT {session.jlpt_level.toUpperCase()} · {session.deck_type === 'kanji' ? labels.kanji : labels.words}</p>
+        <p className="lessons-eyebrow">{session.deck_type === 'kana' ? '仮名 · Kana' : `JLPT ${session.jlpt_level.toUpperCase()} · ${session.deck_type === 'kanji' ? labels.kanji : labels.words}`}</p>
         <h2>{deckTitle(session, language)}</h2>
       </div>
       <div className="flash-counters" aria-live="polite">
@@ -249,8 +250,8 @@ export function FlashcardSession({ language, deckType, deckId, restart = false, 
         onKeyDown={(event) => { if (event.key === 'Enter') setFlipped((value) => !value); }}>
         <div className="flashcard-inner">
           <div className="flashcard-face flashcard-front">
-            <span className="flashcard-badge">{card.type === 'kanji' ? '漢字' : '単語'}</span>
-            <p className={`flashcard-term ${card.type === 'kanji' ? 'is-kanji' : ''}`} lang="ja">{card.front}</p>
+            <span className="flashcard-badge">{card.type === 'kanji' ? '漢字' : card.type === 'kana' ? '仮名' : '単語'}</span>
+            <p className={`flashcard-term ${card.type === 'kanji' || card.type === 'kana' ? 'is-kanji' : ''}`} lang="ja">{card.front}</p>
             {card.type === 'vocabulary' && card.reading && card.reading !== card.front && <p className="flashcard-reading" lang="ja">{card.reading}</p>}
             <p className="flashcard-hint">👆 {labels.reveal}</p>
           </div>

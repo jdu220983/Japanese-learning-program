@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.config import migrate_demo_progress
+from app.core.levels import LEVELS, unlocked_level, visible_levels
 from app.core.security import AttemptGuard, LoginThrottle, client_key, hash_password
 from app.core.sessions import clear_cookie, current_user, issue_session, revoke_current_session
 from app.db import db
@@ -86,6 +87,9 @@ def public_user(user: sqlite3.Row, database: sqlite3.Connection) -> dict:
         "display_name": user["display_name"],
         "study_level": user["study_level"],
         "created_at": user["created_at"],
+        # selected level (study_level) is what the learner studies; unlocked_level is the highest one they may pick
+        "unlocked_level": unlocked_level(database, user["id"]),
+        "visible_levels": list(visible_levels(database, user["id"])),
         "avatar_url": f"/api/v1/avatars/{avatar['token']}" if avatar else None,
         "settings": {
             "language": settings["language"],
@@ -131,7 +135,7 @@ def register(body: RegisterRequest, request: Request, response: Response):
                 """INSERT INTO users (email, username, display_name, password_hash, study_level, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (body.email, unique_username(database, body.email), body.display_name, password_hash,
-                 body.study_level.strip(), now, now))
+                 LEVELS[0], now, now))  # everyone starts at N5; higher levels are unlocked by passing tests
             user_id = cursor.lastrowid
             database.execute("INSERT INTO user_settings (user_id, updated_at) VALUES (?, ?)", (user_id, now))
             if is_first_user and migrate_demo_progress():

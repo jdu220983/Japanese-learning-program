@@ -2,6 +2,7 @@ import { ChangeEvent, FormEvent, useEffect, useRef, useState, type CSSProperties
 import { ApiError, apiFetch } from '../api';
 import { Language, ThemeMode, User, UserSettings } from '../types/auth';
 import { UserStats } from '../types/profile';
+import { JLPT_LEVEL_ORDER } from '../levelAccess';
 import { LanguageSelector } from './LanguageSelector';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { ProgressPage } from './ProgressPage';
@@ -170,7 +171,11 @@ export function Avatar({ user, size = 'small' }: { user: Pick<User, 'avatar_url'
 function PersonalInfo({ user, labels, onUserChange }: { user: User; labels: Record<string, string>; onUserChange: (user: User) => void }) {
   const [username, setUsername] = useState(user.username);
   const [displayName, setDisplayName] = useState(user.display_name);
-  const [studyLevel, setStudyLevel] = useState(user.study_level);
+  const [studyLevel, setStudyLevel] = useState(() => {
+    const value = (user.study_level || '').toLowerCase();
+    return (JLPT_LEVEL_ORDER as readonly string[]).includes(value) ? value : 'n5';
+  });
+  const unlockedIndex = Math.max(0, JLPT_LEVEL_ORDER.indexOf(((user.unlocked_level || 'n5').toLowerCase()) as typeof JLPT_LEVEL_ORDER[number]));
   const [notice, setNotice] = useState<Notice>(null);
   const [avatarNotice, setAvatarNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
@@ -252,7 +257,7 @@ function PersonalInfo({ user, labels, onUserChange }: { user: User; labels: Reco
         </label>
         <label className="field"><span>{labels.studyLevel}</span>
           <select value={studyLevel} onChange={(event) => setStudyLevel(event.target.value)}>
-            {['', 'Beginner', 'Elementary', 'Intermediate', 'Advanced', 'N5', 'N4', 'N3', 'N2', 'N1'].map((level) => <option key={level} value={level}>{level || '—'}</option>)}
+            {JLPT_LEVEL_ORDER.map((level, index) => <option key={level} value={level} disabled={index > unlockedIndex}>{level.toUpperCase()}</option>)}
           </select>
         </label>
         <NoticeLine notice={notice} />

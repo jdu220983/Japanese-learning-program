@@ -240,6 +240,63 @@ CREATE TABLE IF NOT EXISTS flashcard_reviews (
 CREATE INDEX IF NOT EXISTS idx_flashcard_reviews_user ON flashcard_reviews(user_id, created_at);
 """
 
+KANA_FILE = Path(__file__).resolve().parent / "data" / "kana.json"
+
+KANA_TABLE = """CREATE TABLE IF NOT EXISTS kana_items (
+    id TEXT PRIMARY KEY,
+    script TEXT NOT NULL CHECK(script IN ('hiragana', 'katakana')),
+    row_name TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    character TEXT NOT NULL,
+    romaji TEXT NOT NULL,
+    published INTEGER NOT NULL DEFAULT 1
+)"""
+
+
+def migrate_v5(database: sqlite3.Connection) -> None:
+    """Kana cards (hiragana/katakana). SQLite cannot change a CHECK constraint in place, so the
+    three tables that store the card type are rebuilt with 'kana' allowed; their rows are copied."""
+    database.execute("""CREATE TABLE card_progress_v5 (
+        user_id TEXT NOT NULL,
+        card_type TEXT NOT NULL CHECK(card_type IN ('vocabulary', 'kanji', 'kana')),
+        card_id TEXT NOT NULL,
+        jlpt_level TEXT NOT NULL,
+        reviews INTEGER NOT NULL DEFAULT 0,
+        easy INTEGER NOT NULL DEFAULT 0,
+        hard INTEGER NOT NULL DEFAULT 0,
+        again INTEGER NOT NULL DEFAULT 0,
+        last_rating TEXT,
+        mastered INTEGER NOT NULL DEFAULT 0,
+        last_reviewed_at TEXT,
+        PRIMARY KEY(user_id, card_type, card_id))""")
+    database.execute("INSERT INTO card_progress_v5 SELECT * FROM card_progress")
+    database.execute("DROP TABLE card_progress")
+    database.execute("ALTER TABLE card_progress_v5 RENAME TO card_progress")
+    database.execute("""CREATE TABLE flashcard_sessions_v5 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        deck_type TEXT NOT NULL CHECK(deck_type IN ('vocabulary', 'kanji', 'kana')),
+        deck_id TEXT NOT NULL,
+        jlpt_level TEXT NOT NULL,
+        total INTEGER NOT NULL,
+        queue TEXT NOT NULL,
+        learned TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL CHECK(status IN ('active', 'paused', 'completed')),
+        easy INTEGER NOT NULL DEFAULT 0,
+        hard INTEGER NOT NULL DEFAULT 0,
+        again INTEGER NOT NULL DEFAULT 0,
+        seconds INTEGER NOT NULL DEFAULT 0,
+        started_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT)""")
+    database.execute("INSERT INTO flashcard_sessions_v5 SELECT * FROM flashcard_sessions")
+    database.execute("DROP TABLE flashcard_sessions")
+    database.execute("ALTER TABLE flashcard_sessions_v5 RENAME TO flashcard_sessions")
+    database.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_flashcard_sessions_open
+        ON flashcard_sessions(user_id, deck_type, deck_id) WHERE status != 'completed'""")
+    database.execute(KANA_TABLE)
+
+
 # Ordered, append-only list. Each entry runs exactly once per database, inside a
 # transaction, and is recorded in schema_migrations. Never edit an applied entry:
 # add a new one instead.
@@ -248,6 +305,7 @@ MIGRATIONS: list[tuple[int, "str | Callable[[sqlite3.Connection], None]"]] = [
     (2, SESSIONS_SQL),
     (3, FLASHCARDS_SQL),
     (4, migrate_v4),      # textbooks + kanji by JLPT level (Python: rebuilds vocabulary_lessons)
+    (5, migrate_v5),      # kana (hiragana/katakana) cards
 ]
 
 _init_lock = threading.Lock()
@@ -337,6 +395,7 @@ def init_db() -> None:
             )
             seed_textbooks(database)
             seed_kanji(database)
+            seed_kana(database)
             for lesson_id, items in VOCABULARY_ITEMS.items():
                 database.executemany(
                     """INSERT OR IGNORE INTO vocabulary_items
@@ -375,6 +434,21 @@ def seed_textbooks(database: sqlite3.Connection) -> None:
 
 
 KANJI_FILE = Path(__file__).resolve().parent / "data" / "kanji.json"
+
+
+def seed_kana(database: sqlite3.Connection) -> None:
+    """Load app/data/kana.json (hiragana and katakana charts). Re-read only when the file changes."""
+    raw = KANA_FILE.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    stored = database.execute("SELECT value FROM app_meta WHERE key = 'kana_data_sha256'").fetchone()
+    if stored and stored[0] == digest:
+        return
+    items = json.loads(raw)["kana"]
+    database.executemany("""INSERT OR IGNORE INTO kana_items (id, script, row_name, position, character, romaji)
+        VALUES (?, ?, ?, ?, ?, ?)""", [(item["id"], item["script"], item["row"], item["position"], item["character"], item["romaji"])
+                                      for item in items])
+    database.execute("INSERT INTO app_meta (key, value) VALUES ('kana_data_sha256', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                     (digest,))
 
 
 def seed_kanji(database: sqlite3.Connection) -> None:

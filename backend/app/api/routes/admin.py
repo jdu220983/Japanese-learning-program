@@ -6,11 +6,11 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.api.routes.learning import as_lesson
-from app.core.security import authenticate_admin, require_admin
+from app.core.security import authenticate_admin, require_admin, revoke_admin_token
 from app.db import db
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
@@ -48,6 +48,13 @@ UPDATABLE_COLUMNS = ("title", "description", "published", "lesson_number", "esti
 @router.post("/login")
 def admin_login(credentials: AdminLogin, request: Request):
     return authenticate_admin(credentials.username, credentials.password, request)
+
+
+@router.post("/logout", status_code=204)
+def admin_logout(payload: dict = Depends(require_admin)):
+    # The token stops working on the server at once, not only in this browser tab.
+    revoke_admin_token(payload)
+    return Response(status_code=204)
 
 
 @router.get("/summary", dependencies=[Depends(require_admin)])

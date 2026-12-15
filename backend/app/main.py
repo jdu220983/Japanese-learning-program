@@ -8,11 +8,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes.admin import router as admin_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.catalog import router as catalog_router
+from app.api.routes.kana import router as kana_router
 from app.api.routes.flashcards import router as flashcards_router
 from app.api.routes.profile import router as profile_router
 from app.api.routes.tests import router as tests_router
 from app.api.routes.learning import router as learning_router
-from app.core.config import api_docs_enabled, cors_origins
+from app.core.config import api_docs_enabled, cors_origins, is_production
 from app.core.limits import BodySizeLimitMiddleware
 from app.core.sessions import CSRF_HEADER, CSRF_VALUE
 from app.db import init_db
@@ -70,6 +71,14 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+    if request.url.path.startswith("/api/"):
+        # API answers are data, never pages: nothing in them may run or be framed.
+        # Image endpoints set their own (stricter, sandboxed) policy, which setdefault keeps.
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    if is_production():
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     if request.url.path.startswith("/api/v1/admin"):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
@@ -85,6 +94,7 @@ app.include_router(profile_router)
 app.include_router(tests_router)
 app.include_router(flashcards_router)
 app.include_router(catalog_router)
+app.include_router(kana_router)
 
 
 @app.get("/health")
